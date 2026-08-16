@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld("electron", {
   notificarPedido: ({ pedidoId, cliente }) => {
     ipcRenderer.send("pedido:notificar", { pedidoId, cliente });
   },
+  notificarComemoracao: ({ milestone }) => {
+    ipcRenderer.send("marco:notificar", { milestone });
+  },
 
   /* =======================
    * Impressão
@@ -99,6 +102,8 @@ contextBridge.exposeInMainWorld("electron", {
       return [];
     }
   },
+  reiniciarServicoImpressao: () => ipcRenderer.invoke("printer-service:restart"),
+  repararServicoImpressao: () => ipcRenderer.invoke("printer-service:repair"),
 
   /* =======================
    * Bot WhatsApp
@@ -149,6 +154,15 @@ contextBridge.exposeInMainWorld("electron", {
    * Menu custom WhatsApp
    * ======================= */
   abrirMenuCustom: () => ipcRenderer.send("abrir-menu-custom"),
+
+  /* =======================
+   * Atalhos da operação
+   * ======================= */
+  onAtalhoOperacao: (callback) => {
+    const handler = (_event, action) => callback(action);
+    ipcRenderer.on("operacao:atalho", handler);
+    return () => ipcRenderer.removeListener("operacao:atalho", handler);
+  },
 
   /* =======================
    * Atualizações

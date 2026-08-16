@@ -1,9 +1,12 @@
+const layouts = ["entregaA", "entregaB", "balcaoA", "cozinhaA"];
+
 module.exports = {
-  Gertec: ["entregaA", "entregaB", "cozinhaA"],
-  Elgin: ["entregaA", "cozinhaA"],
-  Bematech: ["entregaB", "cozinhaA"],
-  Epson: ["entregaA", "cozinhaA"],
-  Daruma: ["entregaA", "cozinhaA"],
-  "POS-58": ["entregaA", "cozinhaA"],
-  G250: ["entregaA", "entregaB", "cozinhaA"],
+  "Generica ESC/POS": layouts,
+  Gertec: layouts,
+  Elgin: layouts,
+  Bematech: layouts,
+  Epson: layouts,
+  Daruma: layouts,
+  "POS-58": layouts,
+  G250: layouts,
 };

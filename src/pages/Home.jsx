@@ -22,6 +22,11 @@ import {
   Divider,
   Stack,
   Fade,
+  Menu,
+  MenuItem,
+  TextField,
+  ListItemIcon,
+  ListItemText,
 } from "@mui/material";
 
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
@@ -33,6 +38,12 @@ import SettingsIcon from "@mui/icons-material/Settings";
 import PointOfSaleIcon from "@mui/icons-material/PointOfSale";
 import PaidIcon from "@mui/icons-material/Paid";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import AssignmentIndIcon from "@mui/icons-material/AssignmentInd";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
+import KeyboardRoundedIcon from "@mui/icons-material/KeyboardRounded";
 
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
@@ -45,7 +56,7 @@ import QRCode from "react-qr-code";
 import { usePedidos } from "../contexts/PedidosContext";
 import { enviarParaImpressao, enviarParaImpressaoCozinha } from "../utils/enviarImpressao";
 import useHorarioFuncionamento from "../hooks/useHorarioFuncionamento";
-import { fetchMe, fetchPedidos, fetchCaixaAtual } from "../services/api";
+import { fetchMe, fetchPedidos, fetchCaixaAtual, fetchEntregadores } from "../services/api";
 import { createSocket } from "../services/sockets";
 import { verificarStatusBot, ligarBot, desligarBot, obterQrBot } from "../services/bot";
 import { resolveLogoUrl } from "../utils/resolveAssetUrl";
@@ -54,7 +65,11 @@ import { getPedidoCreatedMs, getPedidoTimerStartMs } from "../utils/dateTime";
 // ✅ NOVO: modal do balcão separado
 import PedidoBalcaoModal from "../components/PedidoBalcaoModal";
 import LicenseStatusCard from "../components/LicenseStatusCard";
+import OperationHealthBar from "../components/OperationHealthBar";
 import { getLicenseInfo, normalizeRestaurantData } from "../utils/licenseInfo";
+import { hasPlanFeature, saveStoredPlan } from "../utils/planRules";
+import OrderMilestoneCelebration from "../components/OrderMilestoneCelebration";
+import { getOrderSequenceMilestone } from "../utils/orderMilestones.mjs";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
 const ITEM_TYPE = "PEDIDO";
@@ -176,7 +191,7 @@ function normalizarStatusOperacao(p) {
 
   if (["cancelado", "cancelada", "canceled", "cancelled"].includes(status)) return "cancelado";
   if (["entregue", "concluido", "concluida", "finalizado", "finalizada", "delivered"].includes(status)) return "entregue";
-  if (["em_entrega", "em entrega", "em_rota", "em rota", "rota", "saiu_entrega", "saiu para entrega"].includes(status)) return "em_entrega";
+  if (["em_entrega", "em entrega", "em_rota", "em rota", "rota", "saiu_entrega", "saiu para entrega", "aguardando_resposta"].includes(status)) return "em_entrega";
   if (["em_producao", "em producao", "em_produção", "em produção", "producao", "produção", "preparo", "em_preparo", "em preparo", "preparando", "cozinha"].includes(status)) return "em_producao";
 
   const pago = ["pago", "paid", "approved", "aprovado"].includes(status) || ["pago", "paid", "approved", "aprovado"].includes(statusPagamento);
@@ -307,6 +322,14 @@ function getPedidoOrigem(pedido) {
   return String(pedido?.origem || pedido?.tipo || "").trim().toLowerCase();
 }
 
+function isPedidoIfood(pedido) {
+  return getPedidoOrigem(pedido) === "ifood" || String(pedido?.marketplace || "").toLowerCase() === "ifood";
+}
+
+function getIfoodDeliveryProvider(pedido) {
+  return String(pedido?.deliveryProvider || pedido?.externalPayload?.order?.delivery?.deliveredBy || "").trim().toUpperCase();
+}
+
 function isPedidoVitrine(pedido) {
   const origem = getPedidoOrigem(pedido);
   return ["vitrine", "delivery", "site", "web"].includes(origem);
@@ -359,6 +382,27 @@ function authHeaders() {
   return { Authorization: bearer };
 }
 
+function getListFromResponse(data) {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.data)) return data.data;
+  if (Array.isArray(data?.entregadores)) return data.entregadores;
+  if (Array.isArray(data?.result)) return data.result;
+  return [];
+}
+
+function getEntregadorId(value) {
+  const raw = value?.entregador || value?.entregadorId || value?.motoristaId || value?.motoboyId || value;
+  if (!raw) return "";
+  if (typeof raw === "object") return String(raw._id || raw.id || raw.entregadorId || "");
+  return String(raw);
+}
+
+function getEntregadorNome(pedido, fallback = "") {
+  const raw = pedido?.entregador || pedido?.entregadorId;
+  if (raw && typeof raw === "object") return raw.nome || raw.name || raw.email || fallback;
+  return pedido?.entregadorNome || fallback;
+}
+
 function formatPedidoServidor(p) {
   // ✅ IMPORTANTE: origem/numeroPedido/mesaNumero agora entram no frontend
   const numeroPedido = p?.numeroPedido || p?.numero || "";
@@ -375,6 +419,7 @@ function formatPedidoServidor(p) {
     mesaNumero,
 
     nome: `Pedido #${numeroPedido || p?._id?.slice?.(-4) || p?.id?.slice?.(-4) || ""}`,
+    statusOriginal: p?.status || "",
     status: statusNormalizado,
     statusPagamento: p.statusPagamento || "",
     caixaSessaoId: p.caixaSessaoId || p.caixa_sessao_id || p.caixaId || p.caixa?.id || p.caixa?._id || "",
@@ -393,6 +438,8 @@ function formatPedidoServidor(p) {
       p?.garcom?.nome ||
       p?.usuario?.nome ||
       "",
+    entregador: p.entregador || p.entregadorId || null,
+    entregadorNome: getEntregadorNome(p),
     enderecoCliente: p.enderecoCliente || "",
     residenciaNumero: p.residenciaNumero || "",
     residenciaBairro: p.residenciaBairro || "",
@@ -411,6 +458,9 @@ function formatPedidoServidor(p) {
       imagem: i.imagem || "",
       produtoId: i.produtoId || i.produto || i._id || "",
       categoriaType: i.categoriaType || i.categoriaTipo || "",
+      categoriaNome: i.categoriaNome || i.categoria?.nome || "",
+      categoria: i.categoria || null,
+      setorImpressao: i.setorImpressao || i.printSector || i.produto?.setorImpressao || "auto",
       imprimeNaCozinha: i.imprimeNaCozinha ?? i.imprimir ?? false,
       cozinha: i.cozinha || null,
     })),
@@ -523,6 +573,8 @@ const PedidoCard = ({
   onImprimirCozinha,
   onOpenDetails,
   onEscolherAvanco,
+  onCancelar,
+  onContextMenuPedido,
   tempoMedioEntregaMin = 45,
   nowMs,
 }) => {
@@ -591,25 +643,50 @@ const PedidoCard = ({
   };
 
   const handleOpen = () => onOpenDetails?.(pedido);
+  const statusOriginal = normKey(pedido?.statusOriginal || pedido?.status);
+  const entregaAceita = status === "em_entrega" && (statusOriginal === "em_rota" || !!pedido?.aceitoEm);
+  const aguardandoEntregador = status === "em_entrega" && statusOriginal === "aguardando_resposta";
+  const entregadorNome = getEntregadorNome(pedido);
+  const pedidoIfood = isPedidoIfood(pedido);
+  const ifoodDeliveryProvider = getIfoodDeliveryProvider(pedido);
+  const ifoodReady = !!pedido?.ifoodReadyAt || normKey(pedido?.externalStatus).includes("ready");
+  const ofertaExpiraEm = pedido?.ofertaEntrega?.expiraEm
+    ? new Date(pedido.ofertaEntrega.expiraEm).getTime()
+    : 0;
+  const ofertaSegundosRestantes = aguardandoEntregador && ofertaExpiraEm
+    ? Math.max(0, Math.ceil((ofertaExpiraEm - Number(nowMs || Date.now())) / 1000))
+    : null;
 
   const podeEnviarEntrega = isPedidoVitrine(pedido);
 
   const labelAvancar = useMemo(() => {
     if (status === "pago") return "Produção";
+    if (status === "em_producao" && pedidoIfood && (ifoodDeliveryProvider === "IFOOD" || String(pedido?.externalOrderType || "").toUpperCase() !== "DELIVERY")) return ifoodReady ? "Pronto informado" : "Marcar pronto";
     if (status === "em_producao") return podeEnviarEntrega ? "Entrega" : "Avançar";
     return "Avançar";
-  }, [status, podeEnviarEntrega]);
+  }, [status, podeEnviarEntrega, pedidoIfood, ifoodDeliveryProvider, ifoodReady, pedido?.externalOrderType]);
 
   return (
     <Paper
       ref={dragRef}
       elevation={2}
       onClick={handleOpen}
+      onContextMenu={(event) => {
+        if (!onContextMenuPedido) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onContextMenuPedido(event, pedido);
+      }}
       sx={{
         mb: 1.4,
         borderRadius: 2.5,
         p: 1.35,
-        backgroundColor: "#ffffff",
+        backgroundColor: pedidoIfood ? "#fff7f7" : entregaAceita ? "#ecfdf5" : aguardandoEntregador ? "#fff7ed" : "#ffffff",
+        border: entregaAceita
+          ? "1px solid rgba(34,197,94,0.55)"
+          : aguardandoEntregador
+            ? "1px solid rgba(249,115,22,0.45)"
+            : pedidoIfood ? "1px solid rgba(234,29,44,.45)" : "1px solid transparent",
         boxShadow: isDragging
           ? "0 0 0 2px rgba(59,130,246,0.6)"
           : "0 5px 16px rgba(15,23,42,0.08)",
@@ -633,6 +710,19 @@ const PedidoCard = ({
           <Typography variant="caption" sx={{ color: "#94a3b8", fontWeight: 700, display: "block" }} noWrap>
             {getFormaPagamentoLabel(pedido)}{getVendedorNome(pedido) ? ` • ${getVendedorNome(pedido)}` : ""}
           </Typography>
+          {pedidoIfood && (
+            <Stack direction="row" spacing={0.6} sx={{ mt: 0.55, flexWrap: "wrap" }}>
+              <Chip size="small" label="iFood" sx={{ height: 20, bgcolor: "#ea1d2c", color: "white", fontWeight: 950, fontSize: "0.68rem" }} />
+              <Chip
+                size="small"
+                label={ifoodDeliveryProvider === "IFOOD" ? "Entrega iFood" : ifoodDeliveryProvider === "MERCHANT" ? "Entrega da loja" : String(pedido?.externalOrderType || "Pedido iFood")}
+                sx={{ height: 20, bgcolor: "rgba(234,29,44,.09)", color: "#b91c1c", fontWeight: 850, fontSize: "0.65rem" }}
+              />
+              {ifoodReady && <Chip size="small" label="Pronto avisado" color="success" sx={{ height: 20, fontWeight: 850, fontSize: "0.65rem" }} />}
+              {String(pedido?.externalOrderTiming || "").toUpperCase() === "SCHEDULED" && <Chip size="small" label={`Agendado${pedido?.scheduledTo ? ` ${new Date(pedido.scheduledTo).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}`} color="warning" sx={{ height: 20, fontWeight: 850, fontSize: "0.65rem" }} />}
+              {pedido?.ifoodCancellationStatus === "solicitado" && <Chip size="small" label="Cancelamento em análise" color="warning" sx={{ height: 20, fontWeight: 850, fontSize: "0.65rem" }} />}
+            </Stack>
+          )}
         </Box>
 
         <Box
@@ -678,6 +768,23 @@ const PedidoCard = ({
               fontWeight: 700,
             }}
           />
+
+          {status === "em_entrega" && (
+            <Chip
+              size="small"
+              icon={entregaAceita ? <CheckCircleIcon sx={{ fontSize: 14 }} /> : undefined}
+              label={entregaAceita ? `Aceito${pedido?.ofertaEntrega?.segundosResposta != null ? ` em ${pedido.ofertaEntrega.segundosResposta}s` : ""}` : aguardandoEntregador ? `Aguardando aceite${ofertaSegundosRestantes != null ? ` - ${ofertaSegundosRestantes}s` : ""}` : "Sem motorista"}
+              onClick={(e) => e.stopPropagation()}
+              sx={{
+                height: 20,
+                fontSize: "0.68rem",
+                borderRadius: 999,
+                bgcolor: entregaAceita ? "rgba(34,197,94,0.14)" : "rgba(249,115,22,0.14)",
+                color: entregaAceita ? "#15803d" : "#9a3412",
+                fontWeight: 900,
+              }}
+            />
+          )}
         </Box>
       </Box>
 
@@ -689,6 +796,12 @@ const PedidoCard = ({
           title={pedido.enderecoCliente}
         >
           {pedido.enderecoCliente}
+        </Typography>
+      )}
+
+      {status === "em_entrega" && entregadorNome && (
+        <Typography variant="caption" sx={{ color: entregaAceita ? "#15803d" : "#9a3412", display: "block", mb: 0.6, fontWeight: 900 }} noWrap>
+          Motorista: {entregadorNome}
         </Typography>
       )}
 
@@ -767,7 +880,9 @@ const PedidoCard = ({
               label={labelAvancar}
               onClick={(e) => {
                 e.stopPropagation();
-                if (status === "em_producao" && !isPedidoVitrine(pedido) && onEscolherAvanco) {
+                if (status === "em_producao" && pedidoIfood && (ifoodDeliveryProvider === "IFOOD" || String(pedido?.externalOrderType || "").toUpperCase() !== "DELIVERY")) {
+                  if (!ifoodReady) onAvancar(pedido);
+                } else if (status === "em_producao" && !isPedidoVitrine(pedido) && onEscolherAvanco) {
                   onEscolherAvanco(pedido);
                 } else {
                   onAvancar(pedido);
@@ -782,9 +897,27 @@ const PedidoCard = ({
               }}
             />
           )}
+
+          {status === "pago" && onCancelar && (
+            <Chip
+              size="small"
+              label="Nao aceitar"
+              onClick={(e) => {
+                e.stopPropagation();
+                onCancelar(pedido);
+              }}
+              sx={{
+                borderRadius: 999,
+                fontSize: "0.7rem",
+                bgcolor: "#fef2f2",
+                color: "#b91c1c",
+                fontWeight: 900,
+              }}
+            />
+          )}
         </Box>
 
-        {finalizarEntrega && status === "em_entrega" && (
+        {finalizarEntrega && status === "em_entrega" && !(pedidoIfood && ifoodDeliveryProvider === "IFOOD") && (
           <Chip
             size="small"
             label="Finalizar"
@@ -815,6 +948,8 @@ const ColunaPedidos = ({
   onImprimirCozinha,
   onOpenDetails,
   onEscolherAvanco,
+  onContextMenuPedido,
+  onCancelar,
   tempoMedioEntregaMin,
   nowMs,
 }) => {
@@ -911,6 +1046,8 @@ const ColunaPedidos = ({
               onImprimirCozinha={onImprimirCozinha}
               onOpenDetails={onOpenDetails}
               onEscolherAvanco={onEscolherAvanco}
+              onContextMenuPedido={onContextMenuPedido}
+              onCancelar={onCancelar}
               tempoMedioEntregaMin={tempoMedioEntregaMin}
               nowMs={nowMs}
             />
@@ -920,8 +1057,75 @@ const ColunaPedidos = ({
   );
 };
 
+function OrderJourney({ status }) {
+  const steps = [
+    { id: "pago", label: "Recebido" },
+    { id: "em_producao", label: "Produção" },
+    { id: "em_entrega", label: "Saída" },
+    { id: "entregue", label: "Concluído" },
+  ];
+  const current = Math.max(0, steps.findIndex((step) => step.id === status));
+
+  return (
+    <Paper
+      variant="outlined"
+      sx={{
+        p: 1.35,
+        mb: 1.2,
+        borderRadius: 3,
+        bgcolor: "rgba(255,255,255,.92)",
+        border: "1px solid rgba(148,163,184,.28)",
+      }}
+    >
+      <Typography sx={{ color: "#64748b", fontSize: 10.8, fontWeight: 850, mb: 1 }}>JORNADA DO PEDIDO</Typography>
+      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: 0.5 }}>
+        {steps.map((step, index) => {
+          const completed = index <= current;
+          const active = index === current;
+          return (
+            <Box key={step.id} sx={{ position: "relative", textAlign: "center" }}>
+              {index < steps.length - 1 && (
+                <Box
+                  sx={{
+                    position: "absolute",
+                    height: 3,
+                    top: 13,
+                    left: "50%",
+                    right: "-50%",
+                    bgcolor: index < current ? "#22c55e" : "#e2e8f0",
+                  }}
+                />
+              )}
+              <Box
+                sx={{
+                  position: "relative",
+                  zIndex: 1,
+                  width: 28,
+                  height: 28,
+                  mx: "auto",
+                  borderRadius: "50%",
+                  display: "grid",
+                  placeItems: "center",
+                  bgcolor: completed ? active ? "#2563eb" : "#22c55e" : "#e8edf4",
+                  color: completed ? "#fff" : "#94a3b8",
+                  boxShadow: active ? "0 0 0 5px rgba(37,99,235,.1)" : "none",
+                }}
+              >
+                {completed && !active ? <CheckCircleIcon sx={{ fontSize: 17 }} /> : index + 1}
+              </Box>
+              <Typography sx={{ mt: 0.7, color: active ? "#1d4ed8" : completed ? "#166534" : "#94a3b8", fontSize: 10.5, fontWeight: active ? 950 : 800 }}>
+                {step.label}
+              </Typography>
+            </Box>
+          );
+        })}
+      </Box>
+    </Paper>
+  );
+}
+
 /* -----------------------------------------------------------
-Modal detalhes (mantido do seu código)
+Modal detalhes
 ----------------------------------------------------------- */
 function ModalDetalhesPedido({
   open,
@@ -931,6 +1135,7 @@ function ModalDetalhesPedido({
   onImprimirCozinha,
   onAvancar,
   onFinalizar,
+  onAtualizarRastreio,
   tempoMedioEntregaMin = 45,
   nowMs,
 }) {
@@ -951,6 +1156,8 @@ function ModalDetalhesPedido({
   };
 
   const total = Number(pedido?.total || 0);
+  const pedidoIfood = isPedidoIfood(pedido);
+  const ifoodDeliveryProvider = getIfoodDeliveryProvider(pedido);
 
   const eta = useMemo(
     () => getPedidoEtaInfo(pedido, tempoMedioEntregaMin, nowMs),
@@ -1068,6 +1275,9 @@ function ModalDetalhesPedido({
               }}
             />
 
+            {pedidoIfood && <Chip size="small" label="iFood" sx={{ borderRadius: 999, height: 24, fontWeight: 950, bgcolor: "#ea1d2c", color: "#fff" }} />}
+            {pedidoIfood && <Chip size="small" label={ifoodDeliveryProvider === "IFOOD" ? "Entrega integrada iFood" : ifoodDeliveryProvider === "MERCHANT" ? "Entrega própria" : pedido?.externalOrderType || "Canal iFood"} sx={{ borderRadius: 999, height: 24, fontWeight: 900, bgcolor: "rgba(234,29,44,.09)", color: "#b91c1c" }} />}
+
             {eta?.hasEta && etaUi.sub ? (
               <Typography
                 variant="caption"
@@ -1156,6 +1366,32 @@ function ModalDetalhesPedido({
           bgcolor: "rgba(2,6,23,0.02)",
         }}
       >
+        <OrderJourney status={pedido?.status} />
+
+        {pedidoIfood && (
+          <Alert severity={ifoodDeliveryProvider === "IFOOD" ? "info" : "warning"} sx={{ mb: 1.2, borderRadius: 3 }}>
+            <Typography sx={{ fontWeight: 950, fontSize: 13 }}>
+              {ifoodDeliveryProvider === "IFOOD" ? "Entrega feita pelo iFood" : ifoodDeliveryProvider === "MERCHANT" ? "Entrega feita pelo restaurante" : "Pedido recebido pelo iFood"}
+            </Typography>
+            <Typography sx={{ fontSize: 12, mt: 0.3 }}>
+              {ifoodDeliveryProvider === "IFOOD"
+                ? "Ao finalizar o preparo, informe que está pronto e aguarde o entregador iFood. Não acione motorista MOVYO."
+                : "Escolha um motorista MOVYO. Quando ele aceitar, o despacho será sincronizado com o iFood."}
+            </Typography>
+            {String(pedido?.externalOrderTiming || "").toUpperCase() === "SCHEDULED" && pedido?.scheduledTo && (
+              <Typography sx={{ fontSize: 12, mt: 0.5, fontWeight: 900 }}>Agendado para {new Date(pedido.scheduledTo).toLocaleString("pt-BR")}</Typography>
+            )}
+            {(pedido?.pickupCode || pedido?.deliveryLocalizer || pedido?.deliveryObservations || pedido?.ifoodDriver?.name || pedido?.ifoodDriver?.driverName) && (
+              <Stack spacing={0.25} sx={{ mt: 0.8 }}>
+                {pedido?.pickupCode && <Typography sx={{ fontSize: 12 }}><strong>Código de coleta:</strong> {pedido.pickupCode}</Typography>}
+                {pedido?.deliveryLocalizer && <Typography sx={{ fontSize: 12 }}><strong>Localizador:</strong> {pedido.deliveryLocalizer}</Typography>}
+                {pedido?.deliveryObservations && <Typography sx={{ fontSize: 12 }}><strong>Observações de entrega:</strong> {pedido.deliveryObservations}</Typography>}
+                {(pedido?.ifoodDriver?.name || pedido?.ifoodDriver?.driverName) && <Typography sx={{ fontSize: 12 }}><strong>Entregador iFood:</strong> {pedido.ifoodDriver.name || pedido.ifoodDriver.driverName}</Typography>}
+              </Stack>
+            )}
+          </Alert>
+        )}
+
         <Paper
           variant="outlined"
           sx={{
@@ -1195,6 +1431,61 @@ function ModalDetalhesPedido({
               .join(" • ") || "—"}
           </Typography>
         </Paper>
+
+        {(pedido?.ofertaEntrega || pedido?.comprovanteEntrega || pedido?.ocorrenciasEntrega?.length > 0) && (
+          <Paper
+            variant="outlined"
+            sx={{ borderRadius: 2, p: 1.4, mb: 1.2, bgcolor: "#f8fafc", border: "1px solid #cbd5e1" }}
+          >
+            <Typography fontWeight={950} sx={{ mb: 0.8 }}>Operacao da entrega</Typography>
+            {pedido?.ofertaEntrega && (
+              <Typography variant="body2" sx={{ color: "#475569", mb: 0.4 }}>
+                Oferta: {String(pedido.ofertaEntrega.status || "-").replace(/_/g, " ")}
+                {pedido.ofertaEntrega.segundosResposta != null ? ` - resposta em ${pedido.ofertaEntrega.segundosResposta}s` : ""}
+                {pedido.ofertaEntrega.motivo ? ` - ${String(pedido.ofertaEntrega.motivo).replace(/_/g, " ")}` : ""}
+              </Typography>
+            )}
+            {pedido?.comprovanteEntrega?.status === "validado" && (
+              <Box sx={{ mt: 0.7 }}>
+                <Typography variant="body2" sx={{ color: "#15803d", fontWeight: 800, mb: 0.6 }}>
+                  Comprovante: {String(pedido.comprovanteEntrega.tipo || "validado").replace(/_/g, " ")}
+                </Typography>
+                {pedido.comprovanteEntrega.fotoUrl && (
+                  <Box
+                    component="img"
+                    src={`${API_URL}${pedido.comprovanteEntrega.fotoUrl}`}
+                    alt="Comprovante fotografico da entrega"
+                    sx={{ display: "block", width: "100%", maxWidth: 360, aspectRatio: "4 / 3", objectFit: "cover", borderRadius: 1, border: "1px solid #cbd5e1" }}
+                  />
+                )}
+                {pedido.comprovanteEntrega.assinatura?.paths?.length > 0 && (
+                  <Box
+                    component="svg"
+                    viewBox={`0 0 ${pedido.comprovanteEntrega.assinatura.width || 320} ${pedido.comprovanteEntrega.assinatura.height || 180}`}
+                    sx={{ display: "block", width: "100%", maxWidth: 360, height: 180, bgcolor: "#fff", border: "1px solid #cbd5e1" }}
+                  >
+                    {pedido.comprovanteEntrega.assinatura.paths.map((path, index) => (
+                      <polyline
+                        key={index}
+                        points={(path || []).map((point) => `${point.x},${point.y}`).join(" ")}
+                        fill="none"
+                        stroke="#0f172a"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    ))}
+                  </Box>
+                )}
+              </Box>
+            )}
+            {(pedido?.ocorrenciasEntrega || []).map((item, index) => (
+              <Typography key={index} variant="body2" sx={{ color: "#b45309" }}>
+                Ocorrencia: {String(item?.tipo || "outro").replace(/_/g, " ")}{item?.descricao ? ` - ${item.descricao}` : ""}
+              </Typography>
+            ))}
+          </Paper>
+        )}
 
         <Paper
           variant="outlined"
@@ -1319,6 +1610,12 @@ function ModalDetalhesPedido({
             </Button>
           )}
 
+          {!!onAtualizarRastreio && pedidoIfood && ifoodDeliveryProvider === "IFOOD" && pedido?.status === "em_entrega" && (
+            <Button onClick={() => onAtualizarRastreio(pedido)} variant="outlined" fullWidth>
+              Atualizar rastreio iFood
+            </Button>
+          )}
+
           {!!onAvancar && pedido?.status !== "entregue" && (
             <Button
               onClick={() => onAvancar(pedido)}
@@ -1334,7 +1631,7 @@ function ModalDetalhesPedido({
             </Button>
           )}
 
-          {!!onFinalizar && pedido?.status === "em_entrega" && (
+          {!!onFinalizar && pedido?.status === "em_entrega" && !(pedidoIfood && ifoodDeliveryProvider === "IFOOD") && (
             <Button
               onClick={() => onFinalizar(pedido)}
               variant="contained"
@@ -1363,14 +1660,18 @@ export default function Home() {
   ]);
 
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
-  const [loading, setLoading] = useState(false);
   const [logoutLoading, setLogoutLoading] = useState(false);
+  const [homeResumoOpen, setHomeResumoOpen] = useState(() => localStorage.getItem("homeResumoOpen") !== "false");
 
   const [botAtivado, setBotAtivado] = useState(false);
   const [botConectado, setBotConectado] = useState(false);
+  const [botEstado, setBotEstado] = useState("close");
+  const [botTemQr, setBotTemQr] = useState(false);
   const [botQrOpen, setBotQrOpen] = useState(false);
   const [botQr, setBotQr] = useState("");
   const [botQrLoading, setBotQrLoading] = useState(false);
+  const [botQrMessage, setBotQrMessage] = useState("");
+  const [ifoodCancel, setIfoodCancel] = useState({ open: false, pedido: null, reasons: [], reasonCode: "", loading: false });
 
   const [nomeRestaurante, setNomeRestaurante] = useState("");
   const [restauranteId, setRestauranteId] = useState("");
@@ -1385,16 +1686,97 @@ export default function Home() {
 
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [tempoMedioEntregaMin, setTempoMedioEntregaMin] = useState(45);
+  const [maxPedidosPorEntregador, setMaxPedidosPorEntregador] = useState(3);
+  const [entregadores, setEntregadores] = useState([]);
+  const [entregadoresOnline, setEntregadoresOnline] = useState([]);
+  const [assignMenu, setAssignMenu] = useState({ anchorPosition: null, pedido: null });
 
   // ✅ agora só controlamos open/close aqui (o resto está no componente separado)
   const [modalBalcaoOpen, setModalBalcaoOpen] = useState(false);
   const [avancoDialogOpen, setAvancoDialogOpen] = useState(false);
   const [pedidoAvanco, setPedidoAvanco] = useState(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [celebratedMilestone, setCelebratedMilestone] = useState(null);
+  const closeMilestoneCelebration = useCallback(() => setCelebratedMilestone(null), []);
+
+  const triggerOrderMilestoneCelebration = useCallback((pedido, restauranteIdOverride = "") => {
+    const sequence = getOrderSequenceMilestone(pedido);
+    if (!sequence) return false;
+
+    const rid = String(restauranteIdOverride || restauranteIdRef.current || "").trim();
+    if (!rid) return false;
+    const storageKey = `movyo:order-sequence-milestone:${rid}:${sequence.prefix}:${sequence.number}`;
+    if (localStorage.getItem(storageKey) === "shown") return false;
+
+    localStorage.setItem(storageKey, "shown");
+    setCelebratedMilestone(sequence.number);
+    window.electron?.notificarComemoracao?.({ milestone: sequence.number });
+    return true;
+  }, []);
+
+  useEffect(() => {
+    const executarAtalho = (action) => {
+      const target = document.activeElement;
+      const typing = target?.matches?.("input, textarea, select, [contenteditable='true']");
+      if (typing) return;
+      if (action === "novo-pedido") {
+        if (caixaAberto) setModalBalcaoOpen(true);
+        else {
+          setSnackbar({ open: true, message: "Abra o caixa antes de criar um pedido de balcão.", severity: "warning" });
+          navigate("/caixa");
+        }
+      } else if (action === "caixa") {
+        navigate("/caixa");
+      } else if (action === "impressao") {
+        navigate("/configuracoes", { state: { tab: 4 } });
+      } else if (action === "diagnostico") {
+        navigate("/diagnostico");
+      }
+    };
+    const unsubscribe = window.electron?.onAtalhoOperacao?.(executarAtalho);
+    return () => unsubscribe?.();
+  }, [caixaAberto, navigate]);
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const target = event.target;
+      const typing = target?.matches?.("input, textarea, select, [contenteditable='true']");
+      if (typing) return;
+
+      const key = String(event.key || "").toLowerCase();
+      if (event.altKey && key === "n") {
+        event.preventDefault();
+        if (caixaAberto) setModalBalcaoOpen(true);
+        else {
+          setSnackbar({ open: true, message: "Abra o caixa antes de criar um pedido de balcão.", severity: "warning" });
+          navigate("/caixa");
+        }
+      } else if (event.altKey && key === "c") {
+        event.preventDefault();
+        navigate("/caixa");
+      } else if (event.altKey && key === "i") {
+        event.preventDefault();
+        navigate("/configuracoes", { state: { tab: 4 } });
+      } else if (event.altKey && key === "d") {
+        event.preventDefault();
+        navigate("/diagnostico");
+      } else if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      } else if (event.key === "Escape" && shortcutsOpen) {
+        setShortcutsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [caixaAberto, navigate, shortcutsOpen]);
 
   const licenseInfo = useMemo(
     () => getLicenseInfo(restauranteDados, new Date(nowTick)),
     [restauranteDados, nowTick]
   );
+  const canWhatsappBot = useMemo(() => hasPlanFeature(restauranteDados, "whatsappBot"), [restauranteDados]);
+  const canDeliveryManagement = useMemo(() => hasPlanFeature(restauranteDados, "deliveryManagement"), [restauranteDados]);
 
   useEffect(() => {
     const t = setInterval(() => setNowTick(Date.now()), 1000);
@@ -1402,12 +1784,21 @@ export default function Home() {
   }, []);
 
   const handleImprimirCozinha = useCallback(
-    (pedido) =>
-      enviarParaImpressaoCozinha(pedido, {
-        restauranteId,
-        nomeRestaurante,
-        logoUrl,
-      }),
+    async (pedido) => {
+      try {
+        setSnackbar({ open: true, message: "Enviando via da cozinha...", severity: "info" });
+        await enviarParaImpressaoCozinha(pedido, {
+          restauranteId,
+          nomeRestaurante,
+          logoUrl,
+          destinationId: "cozinha",
+          forceReprint: true,
+        });
+        setSnackbar({ open: true, message: "Via da cozinha confirmada pela impressora.", severity: "success" });
+      } catch (error) {
+        setSnackbar({ open: true, message: error?.message || "Falha ao imprimir a via da cozinha.", severity: "error" });
+      }
+    },
     [restauranteId, nomeRestaurante, logoUrl]
   );
 
@@ -1437,7 +1828,7 @@ export default function Home() {
 
     // Balcão/garçom normalmente chega quitado como em_producao + statusPagamento=pago.
     const pago = statusPagamento === "pago" || status === "pago" || status === "em_producao";
-    return origem === "balcao" && pago;
+    return (origem === "balcao" && pago) || (origem === "ifood" && ["pago", "pendente", "em_producao"].includes(status));
   }, []);
 
   const executarAutoPrintBalcao = useCallback((pedido) => {
@@ -1521,12 +1912,37 @@ export default function Home() {
   const pedidosRecebidos = useMemo(() => pedidos.filter((p) => normalizarStatusOperacao(p) === "pago"), [pedidos]);
   const pedidosProducao = useMemo(() => pedidos.filter((p) => normalizarStatusOperacao(p) === "em_producao"), [pedidos]);
   const pedidosEntrega = useMemo(() => pedidos.filter((p) => normalizarStatusOperacao(p) === "em_entrega"), [pedidos]);
+  const onlineEntregadorIds = useMemo(
+    () => new Set(entregadoresOnline.map((e) => String(e.id || e._id || e.entregadorId || ""))),
+    [entregadoresOnline]
+  );
+  const entregasAtivasPorEntregador = useMemo(() => {
+    const map = new Map();
+    pedidos.forEach((p) => {
+      const st = normKey(p?.statusOriginal || p?.status);
+      if (!["aguardando_resposta", "em_rota", "em_entrega"].includes(st)) return;
+      const id = getEntregadorId(p);
+      if (!id) return;
+      map.set(id, (map.get(id) || 0) + 1);
+    });
+    return map;
+  }, [pedidos]);
+  const entregadoresMenu = useMemo(() => {
+    return [...entregadores].sort((a, b) => {
+      const aId = String(a?._id || a?.id || "");
+      const bId = String(b?._id || b?.id || "");
+      const aOnline = onlineEntregadorIds.has(aId) ? 1 : 0;
+      const bOnline = onlineEntregadorIds.has(bId) ? 1 : 0;
+      if (aOnline !== bOnline) return bOnline - aOnline;
+      return String(a?.nome || "").localeCompare(String(b?.nome || ""), "pt-BR");
+    });
+  }, [entregadores, onlineEntregadorIds]);
 
   const moverPedido = useCallback(
     async (id, novoStatus) => {
-      setLoading(true);
-
+      let pedidoAntes = null;
       setPedidos((prev) => {
+        pedidoAntes = prev.find((p) => p.id === id) || null;
         if (novoStatus === "entregue") return prev.filter((p) => p.id !== id);
         return prev.map((p) => (p.id === id ? { ...p, status: novoStatus } : p));
       });
@@ -1554,12 +1970,37 @@ export default function Home() {
           incrementarConcluidoHoje(pedidoAtualizado || id);
         }
 
-        setSnackbar({ open: true, message: "Status atualizado com sucesso!", severity: "success" });
+        const ifoodConfirmado = ["confirm", "confirm_and_start_preparation"].includes(data?.ifood?.action);
+        const ifoodJaConfirmado = data?.ifood?.alreadyProcessed || data?.ifood?.confirmacao?.alreadyProcessed;
+
+        if (data?.estoque?.ok === false) {
+          setSnackbar({
+            open: true,
+            message: `Pedido atualizado, mas o estoque precisa de atenção: ${data.estoque.erro || "não foi possível baixar os insumos."}`,
+            severity: "warning",
+          });
+        } else {
+          setSnackbar({
+            open: true,
+            message: ifoodConfirmado
+              ? (ifoodJaConfirmado ? "Preparo iniciado. O iFood já estava confirmado." : "Pedido confirmado e preparo iniciado no iFood.")
+              : "Status atualizado com sucesso!",
+            severity: "success",
+          });
+        }
+        return true;
       } catch (err) {
         console.error("Erro ao atualizar status:", err?.response?.status, err?.response?.data || err.message);
-        setSnackbar({ open: true, message: "Erro ao atualizar status. Tente novamente.", severity: "error" });
-      } finally {
-        setLoading(false);
+        if (pedidoAntes) {
+          setPedidos((prev) => {
+            const existe = prev.some((p) => p.id === id);
+            if (!existe) return sortPedidosNewest([pedidoAntes, ...prev]);
+            return prev.map((p) => (p.id === id ? pedidoAntes : p));
+          });
+        }
+        const apiMessage = err?.response?.data?.erro || err?.response?.data?.message || err?.response?.data?.detalhes;
+        setSnackbar({ open: true, message: apiMessage || "Erro ao atualizar status. Tente novamente.", severity: "error" });
+        return false;
       }
     },
     [setPedidos, incrementarConcluidoHoje]
@@ -1595,30 +2036,35 @@ export default function Home() {
     const entrega = lista.filter((p) => normalizarStatusOperacao(p) === "em_entrega").length;
 
     const caixaId = getCaixaId(caixaAtual);
-    const dataOperacional = String(caixaAtual?.dataOperacional || "").slice(0, 10);
-    const hojeKey = formatDateKeyLocal();
-    const dataKpi = dataOperacional || hojeKey;
 
-    const pertenceAoDiaOperacional = (p) => {
-      if (!p || isStatusCancelado(p)) return false;
-      const pedidoCaixaId = getPedidoCaixaId(p);
-      if (caixaId && pedidoCaixaId && pedidoCaixaId === caixaId) return true;
-      const pedidoDataOp = getPedidoDataOperacional(p);
-      if (dataOperacional && pedidoDataOp && pedidoDataOp === dataOperacional) return true;
-      const criado = p.criadoEm || p.createdAt || p.created_at;
-      return formatDateKeyLocal(criado) === dataKpi;
-    };
+    // KPI financeiro/quantitativo é do CAIXA ATUAL, não do dia civil.
+    // Não usamos dataOperacional nem horário de abertura como fallback: isso
+    // misturava um caixa já fechado com outro aberto no mesmo dia.
+    const pedidosDoCaixaAtual = caixaId
+      ? lista.filter((p) => !isStatusCancelado(p) && getPedidoCaixaId(p) === caixaId)
+      : [];
 
-    const pedidosHojeLista = lista.filter(pertenceAoDiaOperacional);
-    const pedidosCaixa = Number(caixaAtual?.totalPedidos ?? caixaAtual?.pedidos ?? caixaAtual?.resumo?.pedidos ?? NaN);
-    const pedidosHoje = Number.isFinite(pedidosCaixa) ? Math.max(pedidosCaixa, pedidosHojeLista.length) : pedidosHojeLista.length;
-    const faturamentoCalculado = pedidosHojeLista
+    const pedidosCalculados = pedidosDoCaixaAtual.length;
+    const pedidosInformados = Number(
+      caixaAtual?.totalPedidos ?? caixaAtual?.pedidos ?? caixaAtual?.resumo?.pedidos
+    );
+    const pedidosHoje = caixaId
+      ? (Number.isFinite(pedidosInformados)
+          ? Math.max(0, pedidosInformados, pedidosCalculados)
+          : pedidosCalculados)
+      : 0;
+
+    const faturamentoCalculado = pedidosDoCaixaAtual
       .filter(isVendaConfirmada)
       .reduce((acc, p) => acc + getPedidoTotal(p), 0);
-    const faturamentoCaixa = Number(caixaAtual?.totalVendas ?? caixaAtual?.resumo?.totalVendas ?? NaN);
-    const faturamentoHoje = Number.isFinite(faturamentoCaixa)
-      ? Math.max(faturamentoCaixa, faturamentoCalculado)
-      : faturamentoCalculado;
+    const faturamentoInformado = Number(
+      caixaAtual?.totalVendas ?? caixaAtual?.resumo?.totalVendas
+    );
+    const faturamentoHoje = caixaId
+      ? (Number.isFinite(faturamentoInformado)
+          ? Math.max(0, faturamentoInformado, faturamentoCalculado)
+          : faturamentoCalculado)
+      : 0;
 
     const operadorNome = caixaAtual?.operadorNome || caixaAtual?.operador?.nome || caixaAtual?.operador?.apelido || "Sem operador";
     const horaAbertura = formatHoraBR(caixaAtual?.abertoEm || caixaAtual?.createdAt || caixaAtual?.aberturaEm);
@@ -1632,13 +2078,19 @@ export default function Home() {
         icon: <PointOfSaleIcon fontSize="small" />,
         onClick: () => navigate("/caixa"),
       },
-      { title: "Faturamento Hoje", value: formatBRL(faturamentoHoje), subtitle: caixaAtual ? "Turno atual" : "Hoje", accent: "#16a34a", icon: <PaidIcon fontSize="small" /> },
-      { title: "Pedidos Hoje", value: pedidosHoje, subtitle: caixaAtual ? "Turno atual" : "Hoje", accent: "#7c3aed", icon: <ReceiptLongIcon fontSize="small" /> },
+      { title: "Faturamento Caixa", value: formatBRL(faturamentoHoje), subtitle: "Caixa atual", accent: "#16a34a", icon: <PaidIcon fontSize="small" /> },
+      { title: "Pedidos do Caixa", value: pedidosHoje, subtitle: "Caixa atual", accent: "#7c3aed", icon: <ReceiptLongIcon fontSize="small" /> },
       { title: "Recebidos", value: recebidos, subtitle: "Aguardando", accent: "#ff3b8a" },
       { title: "Produção", value: producao, subtitle: "Em preparo", accent: "#2563eb" },
       { title: "Entrega", value: entrega, subtitle: "Em rota", accent: "#f97316" },
     ]);
   }, [caixaAtual, navigate]);
+
+  const atualizarEstatisticasRef = useRef(atualizarEstatisticas);
+  useEffect(() => {
+    atualizarEstatisticasRef.current = atualizarEstatisticas;
+  }, [atualizarEstatisticas]);
+
   // Mantém KPIs da Home sincronizados com o estado real das colunas,
   // inclusive quando pedidos chegam pelo socket.io ou por atualização de balcão do app garçom.
   useEffect(() => {
@@ -1669,20 +2121,43 @@ export default function Home() {
   }, [pedidoAvanco, moverPedido]);
 
   const avancarPedido = useCallback(
-    (pedido, destinoManual = null) => {
+    async (pedido, destinoManual = null) => {
       if (pedido.status === "pago") {
-        moverPedido(pedido.id, "em_producao");
+        const ok = await moverPedido(pedido.id, "em_producao");
+        if (ok) fecharDetalhesPedido();
         return;
       }
 
       if (pedido.status === "em_producao") {
+        if (isPedidoIfood(pedido)) {
+          const provider = getIfoodDeliveryProvider(pedido);
+          const orderType = String(pedido?.externalOrderType || "DELIVERY").toUpperCase();
+          if (provider === "IFOOD" || orderType !== "DELIVERY") {
+            try {
+              const { data } = await axios.post(
+                `${API_URL}/api/ifood/pedidos/${pedido.id}/ready`,
+                {},
+                { headers: authHeaders() }
+              );
+              const atualizado = formatPedidoServidor(data?.pedido || { ...pedido, ifoodReadyAt: new Date().toISOString(), externalStatus: "READY_TO_PICKUP" });
+              setPedidos((prev) => prev.map((item) => (item.id === atualizado.id ? atualizado : item)));
+              setSnackbar({ open: true, message: provider === "IFOOD" ? "iFood avisado: pedido pronto. Aguarde o entregador iFood." : "Cliente avisado: pedido pronto para retirada.", severity: "success" });
+              fecharDetalhesPedido();
+            } catch (err) {
+              setSnackbar({ open: true, message: err?.response?.data?.message || "Não foi possível informar pedido pronto ao iFood.", severity: "error" });
+            }
+            return;
+          }
+        }
         if (destinoManual === "em_entrega" || destinoManual === "entregue") {
-          moverPedido(pedido.id, destinoManual);
+          const ok = await moverPedido(pedido.id, destinoManual);
+          if (ok) fecharDetalhesPedido();
           return;
         }
 
         if (isPedidoVitrine(pedido)) {
-          moverPedido(pedido.id, "em_entrega");
+          const ok = await moverPedido(pedido.id, "em_entrega");
+          if (ok) fecharDetalhesPedido();
           return;
         }
 
@@ -1690,8 +2165,83 @@ export default function Home() {
         return;
       }
     },
-    [moverPedido, abrirEscolhaAvanco]
+    [moverPedido, abrirEscolhaAvanco, fecharDetalhesPedido]
   );
+
+  const cancelarPedidoRecebido = useCallback(async (pedido) => {
+    if (isPedidoIfood(pedido)) {
+      setIfoodCancel({ open: true, pedido, reasons: [], reasonCode: "", loading: true });
+      try {
+        const { data } = await axios.get(`${API_URL}/api/ifood/pedidos/${pedido.id}/cancellation-reasons`, { headers: authHeaders() });
+        const reasons = Array.isArray(data?.reasons) ? data.reasons : [];
+        setIfoodCancel((prev) => ({ ...prev, reasons, reasonCode: String(reasons[0]?.code || reasons[0]?.id || ""), loading: false }));
+      } catch (err) {
+        setIfoodCancel((prev) => ({ ...prev, loading: false }));
+        setSnackbar({ open: true, message: err?.response?.data?.message || "Não foi possível carregar os motivos de cancelamento do iFood.", severity: "error" });
+      }
+      return;
+    }
+    const motivo = window.prompt("Motivo para nao aceitar/cancelar o pedido:", "Pedido recusado pelo restaurante") || "";
+    if (!pedido?.id) return;
+    try {
+      const { data } = await axios.post(
+        `${API_URL}/api/pedidos/${pedido.id}/cancelar`,
+        { motivo, tipoCancelamento: "recusa_restaurante" },
+        { headers: authHeaders() }
+      );
+      setPedidos((prev) => prev.filter((p) => p.id !== pedido.id));
+      const estornoStatus = data?.estorno?.status || data?.pedido?.estornoStatus || "nao_aplicavel";
+      setSnackbar({
+        open: true,
+        message: estornoStatus === "concluido" ? "Pedido cancelado e estorno solicitado com sucesso." : "Pedido cancelado. Verifique o status do estorno no relatorio.",
+        severity: estornoStatus === "erro" ? "warning" : "success",
+      });
+    } catch (err) {
+      setSnackbar({ open: true, message: err?.response?.data?.message || "Nao foi possivel cancelar o pedido.", severity: "error" });
+    }
+  }, [setPedidos]);
+
+  const confirmarCancelamentoIfood = useCallback(async () => {
+    const pedido = ifoodCancel.pedido;
+    if (!pedido?.id || !ifoodCancel.reasonCode) return;
+    setIfoodCancel((prev) => ({ ...prev, loading: true }));
+    try {
+      const selected = ifoodCancel.reasons.find((reason) => String(reason.code || reason.id) === String(ifoodCancel.reasonCode));
+      const { data } = await axios.post(
+        `${API_URL}/api/pedidos/${pedido.id}/cancelar`,
+        {
+          motivo: selected?.description || selected?.descricao || "Cancelamento solicitado pelo restaurante",
+          tipoCancelamento: "recusa_restaurante",
+          ifoodReasonCode: String(ifoodCancel.reasonCode),
+        },
+        { headers: authHeaders() }
+      );
+      if (data?.cancelamentoPendente) {
+        const atualizado = formatPedidoServidor(data?.pedido || pedido);
+        setPedidos((prev) => prev.map((item) => (item.id === atualizado.id ? atualizado : item)));
+      } else {
+        setPedidos((prev) => prev.filter((item) => item.id !== pedido.id));
+      }
+      setIfoodCancel({ open: false, pedido: null, reasons: [], reasonCode: "", loading: false });
+      setSnackbar({ open: true, message: data?.message || "Cancelamento solicitado ao iFood.", severity: "success" });
+    } catch (err) {
+      setIfoodCancel((prev) => ({ ...prev, loading: false }));
+      setSnackbar({ open: true, message: err?.response?.data?.message || "Não foi possível solicitar o cancelamento ao iFood.", severity: "error" });
+    }
+  }, [ifoodCancel, setPedidos]);
+
+  const atualizarRastreioIfood = useCallback(async (pedido) => {
+    if (!pedido?.id) return;
+    try {
+      const { data } = await axios.get(`${API_URL}/api/ifood/pedidos/${pedido.id}/tracking`, { headers: authHeaders() });
+      const atualizado = { ...pedido, ifoodTracking: data?.tracking || {} };
+      setPedidos((prev) => prev.map((item) => (String(item.id) === String(pedido.id) ? atualizado : item)));
+      setPedidoDetalhe((prev) => prev && String(prev.id) === String(pedido.id) ? atualizado : prev);
+      setSnackbar({ open: true, severity: "success", message: "Rastreio iFood atualizado." });
+    } catch (error) {
+      setSnackbar({ open: true, severity: "error", message: error?.response?.data?.message || "Não foi possível atualizar o rastreio iFood." });
+    }
+  }, [setPedidos]);
 
   const finalizarEntrega = useCallback(
     (pedido) => {
@@ -1701,13 +2251,74 @@ export default function Home() {
     [moverPedido, setPedidos]
   );
 
+  const abrirMenuEntregador = useCallback((event, pedido) => {
+    if (isPedidoIfood(pedido) && getIfoodDeliveryProvider(pedido) === "IFOOD") {
+      setSnackbar({ open: true, message: "Este pedido usa entrega integrada. O entregador será acionado pelo iFood.", severity: "info" });
+      return;
+    }
+    if (!canDeliveryManagement) {
+      setSnackbar({ open: true, message: "Gestao completa das entregas esta disponivel no plano Premium.", severity: "warning" });
+      return;
+    }
+    setAssignMenu({
+      anchorPosition: { top: event.clientY, left: event.clientX },
+      pedido,
+    });
+  }, [canDeliveryManagement]);
+
+  const fecharMenuEntregador = useCallback(() => {
+    setAssignMenu({ anchorPosition: null, pedido: null });
+  }, []);
+
+  const encaminharParaEntregador = useCallback(async (entregador) => {
+    const pedido = assignMenu.pedido;
+    const entregadorId = String(entregador?._id || entregador?.id || "");
+    if (!pedido?.id || !entregadorId) return;
+
+    try {
+      const { data } = await axios.post(
+        `${API_URL}/api/pedidos/enviar/${pedido.id}/${entregadorId}`,
+        {},
+        { headers: authHeaders() }
+      );
+
+      const pedidoAtualizado = data?.pedido;
+      if (pedidoAtualizado) {
+        const formatado = formatPedidoServidor(pedidoAtualizado);
+        setPedidos((prev) => sortPedidosNewest(prev.map((p) => (p.id === formatado.id ? formatado : p))));
+      }
+
+      setSnackbar({
+        open: true,
+        message: `Entrega enviada para ${entregador.nome || "motorista"}. Prazo: ${Number(data?.timeoutSegundos || 120)} segundos.`,
+        severity: "success",
+      });
+      fecharMenuEntregador();
+    } catch (err) {
+      setSnackbar({
+        open: true,
+        message: err?.response?.data?.erro || err?.response?.data?.message || "Nao foi possivel encaminhar a entrega.",
+        severity: err?.response?.status === 409 ? "warning" : "error",
+      });
+    }
+  }, [assignMenu.pedido, fecharMenuEntregador, setPedidos]);
+
   const handleImprimir = useCallback(
-    (pedido) =>
-      enviarParaImpressao(pedido, {
-        restauranteId,
-        nomeRestaurante,
-        logoUrl,
-      }),
+    async (pedido) => {
+      try {
+        setSnackbar({ open: true, message: "Enviando impressão...", severity: "info" });
+        await enviarParaImpressao(pedido, {
+          restauranteId,
+          nomeRestaurante,
+          logoUrl,
+          destinationId: "cliente",
+          forceReprint: true,
+        });
+        setSnackbar({ open: true, message: "Impressão confirmada pelo serviço.", severity: "success" });
+      } catch (error) {
+        setSnackbar({ open: true, message: error?.message || "Falha ao imprimir.", severity: "error" });
+      }
+    },
     [restauranteId, nomeRestaurante, logoUrl]
   );
 
@@ -1715,6 +2326,7 @@ export default function Home() {
     (async () => {
       const session = (await window.electron?.obterSessao?.()) ?? null;
       if (!session?.restauranteId) return;
+      let allowWhatsapp = false;
 
       setRestauranteId(session.restauranteId);
       setNomeRestaurante(session.nome);
@@ -1725,6 +2337,8 @@ export default function Home() {
         const restauranteMe = normalizeRestaurantData(me?.data);
 
         setRestauranteDados(restauranteMe);
+        saveStoredPlan(restauranteMe);
+        allowWhatsapp = hasPlanFeature(restauranteMe, "whatsappBot");
         setNomeRestaurante(restauranteMe?.nome || restauranteMe?.nomeFantasia || session.nome || "");
 
         const url = resolveLogoUrl(me?.data, session.logoUrl || session.logoSlug || "");
@@ -1732,16 +2346,39 @@ export default function Home() {
 
         const t = Number(restauranteMe?.tempoMedioEntregaMin);
         setTempoMedioEntregaMin(Number.isFinite(t) ? Math.max(1, Math.round(t)) : 45);
+        const maxEntregas = Number(restauranteMe?.maxPedidosPorEntregador ?? restauranteMe?.pedidosPorEntregador);
+        setMaxPedidosPorEntregador(Number.isFinite(maxEntregas) ? Math.max(1, Math.round(maxEntregas)) : 3);
       } catch (e) {
         console.warn("Não consegui carregar me/logo/config:", e?.message);
       }
 
-      const st = await verificarStatusBot(session.restauranteId);
-      if (typeof st.ligado === "boolean") setBotAtivado(st.ligado);
-      if (typeof st.conectado === "boolean") setBotConectado(st.conectado);
+      try {
+        const entregadoresRes = await fetchEntregadores(session.restauranteId);
+        setEntregadores(
+          getListFromResponse(entregadoresRes?.data ?? entregadoresRes).filter(
+            (e) => e?.status !== false && String(e?.statusConta || "ativo").toLowerCase() !== "bloqueado"
+          )
+        );
+      } catch (e) {
+        console.warn("Nao consegui carregar entregadores:", e?.message || e);
+        setEntregadores([]);
+      }
+
+      if (allowWhatsapp) {
+        const st = await verificarStatusBot(session.restauranteId);
+        if (typeof st.ligado === "boolean") setBotAtivado(st.ligado);
+        if (typeof st.conectado === "boolean") setBotConectado(st.conectado);
+        setBotEstado(String(st.estado || (st.conectado ? "open" : "close")));
+        setBotTemQr(!!st.temQr);
+      } else {
+        setBotAtivado(false);
+        setBotConectado(false);
+        setBotEstado("blocked-by-plan");
+        setBotTemQr(false);
+      }
 
       try {
-        const res = await fetchPedidos(session.restauranteId);
+        const res = await fetchPedidos(session.restauranteId, { limit: 120, skipCount: 1 });
 
         const raw = res?.data ?? res;
 
@@ -1758,23 +2395,29 @@ export default function Home() {
         window.electron?.log?.({ type: "fetchPedidos.raw", raw });
 
         const pedidosFormatados = lista.map(formatPedidoServidor);
-        setPedidos(sortPedidosNewest(pedidosFormatados));
-        atualizarEstatisticas(lista);
+        const pedidosOrdenados = sortPedidosNewest(pedidosFormatados);
+        setPedidos(pedidosOrdenados);
+        atualizarEstatisticasRef.current(lista);
+        const marcoPendente = pedidosOrdenados[0];
+        if (marcoPendente) triggerOrderMilestoneCelebration(marcoPendente, session.restauranteId);
       } catch (e) {
         console.error("Erro ao buscar pedidos:", e);
       }
     })();
-  }, [navigate, setPedidos, atualizarEstatisticas]);
+  }, [setPedidos, triggerOrderMilestoneCelebration]);
 
   useEffect(() => {
     if (!restauranteId) return;
     const s = createSocket();
     let refreshTimer = null;
     let pollTimer = null;
+    let pedidosRequestEmAndamento = false;
 
     const recarregarPedidosServidor = async () => {
+      if (pedidosRequestEmAndamento) return;
+      pedidosRequestEmAndamento = true;
       try {
-        const res = await fetchPedidos(restauranteId);
+        const res = await fetchPedidos(restauranteId, { limit: 120, skipCount: 1 });
         const raw = res?.data ?? res;
         const lista = Array.isArray(raw)
           ? raw
@@ -1786,8 +2429,13 @@ export default function Home() {
                 ? raw.result
                 : [];
         setPedidos(sortPedidosNewest(lista.map(formatPedidoServidor)));
+        // O resumo financeiro é recalculado pela API a partir do caixa aberto.
+        // Atualiza junto com os pedidos para não deixar os cartões em zero até o próximo polling.
+        await recarregarCaixaAtual();
       } catch (e) {
         console.warn("Falha ao recarregar pedidos após socket:", e?.message || e);
+      } finally {
+        pedidosRequestEmAndamento = false;
       }
     };
 
@@ -1807,7 +2455,6 @@ export default function Home() {
       if (refreshTimer) clearTimeout(refreshTimer);
       refreshTimer = setTimeout(() => {
         recarregarPedidosServidor();
-        recarregarCaixaAtual();
       }, 350);
     };
 
@@ -1821,6 +2468,7 @@ export default function Home() {
 
       const formatado = formatPedidoServidor({ ...pedidoPayload, _id: id });
       executarAutoPrintBalcao(formatado);
+      triggerOrderMilestoneCelebration(pedidoPayload, restauranteId);
 
       setPedidos((prev) => {
         const statusNormalizadoSocket = normalizarStatusOperacao(pedidoPayload);
@@ -1851,12 +2499,64 @@ export default function Home() {
 
     s.on("novoPedido", (pedidoNovo) => upsertPedidoSocket(pedidoNovo, true));
     s.on("pedidoAtualizado", (pedidoAtualizado) => upsertPedidoSocket(pedidoAtualizado, false));
+    s.on("pedidoEnviado", (pedidoAtualizado) => upsertPedidoSocket(pedidoAtualizado, false));
+    s.on("pedidoAceito", (payload) => {
+      upsertPedidoSocket(payload, false);
+      const seconds = payload?.segundosResposta ?? payload?.ofertaEntrega?.segundosResposta;
+      setSnackbar({
+        open: true,
+        message: `Entrega aceita pelo motorista${seconds != null ? ` em ${seconds} segundos` : ""}.`,
+        severity: "success",
+      });
+    });
+    s.on("pedidoRecusado", (payload = {}) => {
+      upsertPedidoSocket(payload, false);
+      const seconds = payload?.segundosResposta ?? payload?.ofertaEntrega?.segundosResposta;
+      const reason = String(payload?.motivo || payload?.ofertaEntrega?.motivo || "recusado pelo motorista").replace(/_/g, " ");
+      setSnackbar({
+        open: true,
+        message: `Entrega recusada${seconds != null ? ` apos ${seconds} segundos` : ""}: ${reason}.`,
+        severity: "warning",
+      });
+    });
+    s.on("pedidoOfertaExpirada", (payload = {}) => {
+      upsertPedidoSocket(payload, false);
+      const seconds = payload?.segundosResposta ?? payload?.ofertaEntrega?.segundosResposta ?? 120;
+      setSnackbar({
+        open: true,
+        message: `Motorista nao respondeu em ${seconds} segundos. A entrega voltou para atribuicao.`,
+        severity: "warning",
+      });
+    });
+    // Alias de APIs anteriores. O evento novo acima ja mostra a mensagem detalhada.
+    s.on("pedidoNaoAceito", (payload) => upsertPedidoSocket(payload, false));
+    s.on("entregaOcorrencia", (payload = {}) => {
+      upsertPedidoSocket(payload, false);
+      const type = String(payload?.ocorrencia?.tipo || "ocorrencia").replace(/_/g, " ");
+      setSnackbar({ open: true, message: `Motorista informou: ${type}.`, severity: "warning" });
+    });
+    s.on("entregaConcluida", (payload = {}) => {
+      upsertPedidoSocket(payload, false);
+      const proof = payload?.comprovante?.tipo || payload?.pedido?.comprovanteEntrega?.tipo || "comprovante";
+      setSnackbar({ open: true, message: `Entrega concluida com ${String(proof).replace(/_/g, " ")}.`, severity: "success" });
+    });
+    s.on("pedidoEnvioErro", (payload = {}) => {
+      setSnackbar({ open: true, message: payload.message || "Nao foi possivel enviar a entrega ao motorista.", severity: "warning" });
+    });
+    s.on("deliverersOnline", (lista = []) => {
+      setEntregadoresOnline(Array.isArray(lista) ? lista : []);
+    });
 
     // Eventos usados por mesa/balcão/garçom em versões diferentes da API.
     [
       "pedidoCriado",
+      "pedidoRecebido",
+      "pedidoVitrineCriado",
+      "vitrinePedidoCriado",
+      "deliveryPedidoCriado",
       "pedidoPago",
       "balcaoPedidoCriado",
+      "pedidoBalcaoCriado",
       "balcaoPedidoAtualizado",
       "mesaPedidoAtualizado",
       "comandaAtualizada",
@@ -1864,7 +2564,7 @@ export default function Home() {
     ].forEach((ev) => s.on(ev, scheduleRefresh));
 
     // Fallback leve: se o socket do pedido do garçom não chegar, a Home ainda atualiza sozinha.
-    pollTimer = setInterval(recarregarPedidosServidor, 7000);
+    pollTimer = setInterval(recarregarPedidosServidor, 15000);
 
     s.on("connect_error", (err) => console.error("❌ Erro na conexão do socket:", err.message));
 
@@ -1873,18 +2573,32 @@ export default function Home() {
       if (pollTimer) clearInterval(pollTimer);
       s.disconnect();
     };
-  }, [restauranteId, setPedidos, executarAutoPrintBalcao, incrementarConcluidoHoje]);
+  }, [restauranteId, setPedidos, executarAutoPrintBalcao, incrementarConcluidoHoje, triggerOrderMilestoneCelebration]);
 
   const refreshStatus = useCallback(async () => {
     if (!restauranteIdRef.current) return;
+    if (!canWhatsappBot) {
+      setBotAtivado(false);
+      setBotConectado(false);
+      setBotEstado("blocked-by-plan");
+      setBotTemQr(false);
+      return;
+    }
     const st = await verificarStatusBot(restauranteIdRef.current);
     if (typeof st.ligado === "boolean") setBotAtivado(st.ligado);
     if (typeof st.conectado === "boolean") setBotConectado(st.conectado);
-  }, []);
+    setBotEstado(String(st.estado || (st.conectado ? "open" : "close")));
+    setBotTemQr(!!st.temQr);
+  }, [canWhatsappBot]);
 
   const handleToggleBot = useCallback(
     async (event) => {
       const ligar = event.target.checked;
+      if (!canWhatsappBot) {
+        setSnackbar({ open: true, message: "Robo no WhatsApp esta disponivel no plano Profissional.", severity: "warning" });
+        setBotAtivado(false);
+        return;
+      }
       setBotAtivado(ligar);
 
       try {
@@ -1903,19 +2617,28 @@ export default function Home() {
         setBotAtivado(!ligar);
       }
     },
-    [refreshStatus]
+    [canWhatsappBot, refreshStatus]
   );
 
   const abrirQrBot = useCallback(async () => {
     const id = restauranteIdRef.current;
     if (!id) return;
+    if (!canWhatsappBot) {
+      setSnackbar({ open: true, message: "Robo no WhatsApp esta disponivel no plano Profissional.", severity: "warning" });
+      return;
+    }
     setBotQrOpen(true);
     setBotQrLoading(true);
+    setBotQrMessage(botConectado ? "WhatsApp já conectado." : "Iniciando uma sessão segura do WhatsApp...");
     try {
-      await ligarBot(id);
-      setBotAtivado(true);
+      if (!botConectado) {
+        await ligarBot(id);
+        setBotAtivado(true);
+      }
       const data = await obterQrBot(id);
-      setBotQr(data?.qr || data?.qrCode || data?.qrCodeBase64 || "");
+      const qr = data?.qr || data?.qrCode || data?.qrCodeBase64 || "";
+      setBotQr(qr);
+      setBotQrMessage(qr ? "QR Code pronto. Escaneie pelo celular responsável pelo atendimento." : "O bot está preparando o QR Code. Esta tela atualiza automaticamente.");
       setTimeout(() => refreshStatus(), 1500);
     } catch (err) {
       console.error("Erro ao abrir QR do bot:", err);
@@ -1923,7 +2646,37 @@ export default function Home() {
     } finally {
       setBotQrLoading(false);
     }
-  }, [refreshStatus]);
+  }, [canWhatsappBot, refreshStatus, botConectado]);
+
+  useEffect(() => {
+    if (!botQrOpen || !canWhatsappBot || botConectado || !restauranteId) return;
+    let active = true;
+    const pollQr = async () => {
+      try {
+        const data = await obterQrBot(restauranteId);
+        if (!active) return;
+        const qr = data?.qr || data?.qrCode || data?.qrCodeBase64 || "";
+        if (qr) {
+          setBotQr(qr);
+          setBotQrMessage("QR Code pronto. Escaneie pelo celular responsável pelo atendimento.");
+        }
+        await refreshStatus();
+      } catch (_) {
+        if (active) setBotQrMessage("Ainda estamos aguardando o WhatsApp gerar o QR Code. Tentando novamente...");
+      }
+    };
+    const interval = setInterval(pollQr, 3000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [botQrOpen, canWhatsappBot, botConectado, restauranteId, refreshStatus]);
+
+  useEffect(() => {
+    if (!botQrOpen || !botConectado) return;
+    setBotQr("");
+    setBotQrMessage("WhatsApp conectado com sucesso. O bot já pode atender seus clientes.");
+  }, [botQrOpen, botConectado]);
 
   const handleToggleAutoImprimir = useCallback(() => {
     setAutoImprimir((prev) => {
@@ -1937,10 +2690,11 @@ export default function Home() {
 
   useEffect(() => {
     if (!restauranteId) return;
+    if (!canWhatsappBot) return;
     if (botConectado) return;
     const interval = setInterval(() => refreshStatus(), 5000);
     return () => clearInterval(interval);
-  }, [restauranteId, botConectado, refreshStatus]);
+  }, [restauranteId, botConectado, canWhatsappBot, refreshStatus]);
 
   /* CALBACK BALCÃO *******************/
   const handleBalcaoNotify = useCallback((message, severity = "success") => {
@@ -1968,6 +2722,11 @@ export default function Home() {
         justifyContent: "center",
       }}
     >
+      <OrderMilestoneCelebration
+        milestone={celebratedMilestone}
+        open={!!celebratedMilestone}
+        onClose={closeMilestoneCelebration}
+      />
       <Fade in={logoutLoading} timeout={250} unmountOnExit>
         <Box
           sx={{
@@ -2044,7 +2803,7 @@ export default function Home() {
                     textOverflow: "ellipsis",
                   }}
                 >
-                  Movyo Food — Painel de pedidos
+                  Operação em tempo real
                 </Typography>
 
                 {nomeRestaurante && (
@@ -2077,8 +2836,8 @@ export default function Home() {
               }}
             >
               <FormControlLabel
-                control={<Switch checked={botAtivado} onChange={handleToggleBot} />}
-                label="Bot"
+                control={<Switch checked={botAtivado && canWhatsappBot} onChange={handleToggleBot} disabled={!canWhatsappBot} />}
+                label={canWhatsappBot ? "Bot" : "Bot Pro"}
                 sx={{ m: 0 }}
               />
               <FormControlLabel
@@ -2130,14 +2889,14 @@ export default function Home() {
                 <Chip
                   size="small"
                   icon={<WhatsAppIcon />}
-                  label={botAtivado ? (botConectado ? "Bot ativo" : "Bot aguardando QR") : "Bot desligado"}
-                  color={botConectado ? "success" : botAtivado ? "warning" : "default"}
+                  label={botConectado ? "Bot ativo" : botAtivado ? (botTemQr ? "Bot aguardando QR" : String(botEstado).toLowerCase() === "connecting" ? "Bot reconectando" : "Bot reconectando") : "Bot desligado"}
+                  color={!canWhatsappBot ? "default" : botConectado ? "success" : botAtivado ? "warning" : "default"}
                   onClick={() => !botConectado && abrirQrBot()}
-                  clickable={!botConectado}
+                  clickable={canWhatsappBot && !botConectado}
                   sx={{ borderRadius: 20, fontWeight: 900 }}
                 />
 
-                {!botConectado && botAtivado ? (
+                {canWhatsappBot && !botConectado && botAtivado ? (
                   <Tooltip title="Abrir QR Code do WhatsApp">
                     <Button
                       size="small"
@@ -2157,6 +2916,12 @@ export default function Home() {
                   </Tooltip>
                 ) : null}
               </Stack>
+
+              <Tooltip title="Atalhos de teclado (?)">
+                <IconButton onClick={() => setShortcutsOpen(true)}>
+                  <KeyboardRoundedIcon fontSize="medium" />
+                </IconButton>
+              </Tooltip>
 
               <Tooltip title="Configurações">
                 <IconButton onClick={() => navigate("/configuracoes")}>
@@ -2181,6 +2946,7 @@ export default function Home() {
 
                     [
                       "_token",
+                      "_refreshToken",
                       "_id",
                       "tokenRestaurante",
                       "token",
@@ -2204,28 +2970,48 @@ export default function Home() {
         </Paper>
 
         <LicenseStatusCard info={licenseInfo} />
+        <OperationHealthBar caixaAberto={caixaAberto} autoPrintEnabled={autoImprimir} />
 
         {/* KPIs */}
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: {
-              xs: "1fr",
-              sm: "repeat(2, minmax(0, 1fr))",
-              md: "repeat(3, minmax(0, 1fr))",
-              lg: "repeat(auto-fit, minmax(170px, 1fr))",
-            },
-            gap: { xs: 1.15, md: 1.35 },
-            alignItems: "stretch",
-            width: "100%",
-            maxWidth: "100%",
-            overflow: "visible",
-          }}
-        >
-          {stats.map((s, i) => (
-            <KpiCard key={i} title={s.title} value={s.value} subtitle={s.subtitle} accent={s.accent} icon={s.icon} onClick={s.onClick} />
-          ))}
+        <Box sx={{ display: "none", justifyContent: "flex-end", mt: -0.4 }}>
+          <Button
+            size="small"
+            variant="text"
+            endIcon={homeResumoOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+            onClick={() => {
+              const next = !homeResumoOpen;
+              setHomeResumoOpen(next);
+              localStorage.setItem("homeResumoOpen", String(next));
+            }}
+            sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}
+          >
+            {homeResumoOpen ? "Ocultar resumo" : "Mostrar resumo"}
+          </Button>
         </Box>
+
+        {false && homeResumoOpen && (
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "1fr",
+                sm: "repeat(2, minmax(0, 1fr))",
+                md: "repeat(3, minmax(0, 1fr))",
+                lg: "repeat(auto-fit, minmax(170px, 1fr))",
+              },
+              gap: { xs: 1.15, md: 1.35 },
+              alignItems: "stretch",
+              width: "100%",
+              maxWidth: "100%",
+              overflow: "visible",
+              transition: "all 180ms ease",
+            }}
+          >
+            {stats.map((s) => (
+              <KpiCard key={s.title} title={s.title} value={s.value} subtitle={s.subtitle} accent={s.accent} icon={s.icon} onClick={s.onClick} />
+            ))}
+          </Box>
+        )}
 
         {/* CONTEÚDO */}
         {/* CONTEÚDO */}
@@ -2239,11 +3025,12 @@ export default function Home() {
               onAvancar={avancarPedido}
               color="#fef3c7"
               disableDrop
-              loading={loading}
+              loading={false}
               onImprimir={handleImprimir}
               onImprimirCozinha={handleImprimirCozinha}
               onOpenDetails={abrirDetalhesPedido}
               onEscolherAvanco={abrirEscolhaAvanco}
+              onCancelar={cancelarPedidoRecebido}
               tempoMedioEntregaMin={tempoMedioEntregaMin}
               nowMs={nowTick}
             />
@@ -2256,7 +3043,7 @@ export default function Home() {
               onAvancar={avancarPedido}
               color="#dbeafe"
               disableDrop={false}
-              loading={loading}
+              loading={false}
               onImprimir={handleImprimir}
               onImprimirCozinha={handleImprimirCozinha}
               onOpenDetails={abrirDetalhesPedido}
@@ -2274,11 +3061,12 @@ export default function Home() {
               finalizarEntrega={finalizarEntrega}
               color="#dcfce7"
               disableDrop
-              loading={loading}
+              loading={false}
               onImprimir={handleImprimir}
               onImprimirCozinha={handleImprimirCozinha}
               onOpenDetails={abrirDetalhesPedido}
               onEscolherAvanco={abrirEscolhaAvanco}
+              onContextMenuPedido={abrirMenuEntregador}
               tempoMedioEntregaMin={tempoMedioEntregaMin}
               nowMs={nowTick}
             />
@@ -2287,6 +3075,95 @@ export default function Home() {
       </Box>
 
       {/* ✅ MODAL BALCÃO (separado) */}
+      <Menu
+        open={Boolean(assignMenu.anchorPosition)}
+        onClose={fecharMenuEntregador}
+        anchorReference="anchorPosition"
+        anchorPosition={assignMenu.anchorPosition || undefined}
+        PaperProps={{
+          sx: {
+            minWidth: 310,
+            borderRadius: 2.4,
+            border: "1px solid rgba(148,163,184,0.35)",
+            boxShadow: "0 24px 70px rgba(15,23,42,0.20)",
+          },
+        }}
+      >
+        <Box sx={{ px: 1.6, py: 1.2 }}>
+          <Typography fontWeight={950} sx={{ color: "#0f172a" }}>
+            Encaminhar entrega
+          </Typography>
+          <Typography variant="caption" sx={{ color: "#64748b", display: "block" }}>
+            Pedido #{pedidoCode(assignMenu.pedido)} - limite {maxPedidosPorEntregador} por motorista
+          </Typography>
+        </Box>
+        <Divider />
+
+        {entregadoresMenu.length === 0 ? (
+          <MenuItem disabled>
+            <ListItemText primary="Nenhum entregador cadastrado" secondary="Cadastre motoristas na area Motoristas." />
+          </MenuItem>
+        ) : entregadoresMenu.map((entregador) => {
+          const entregadorId = String(entregador?._id || entregador?.id || "");
+          const online = onlineEntregadorIds.has(entregadorId);
+          const ativas = entregasAtivasPorEntregador.get(entregadorId) || 0;
+          const lotado = ativas >= maxPedidosPorEntregador;
+          const disabled = !online || lotado;
+
+          return (
+            <MenuItem
+              key={entregadorId}
+              disabled={disabled}
+              onClick={() => encaminharParaEntregador(entregador)}
+              sx={{ alignItems: "flex-start", gap: 1, py: 1.1 }}
+            >
+              <ListItemIcon sx={{ minWidth: 34, mt: 0.25, color: online ? "#16a34a" : "#94a3b8" }}>
+                <AssignmentIndIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText
+                primary={entregador?.nome || entregador?.email || "Motorista"}
+                secondary={`${online ? "Online" : "Offline"} - ${ativas}/${maxPedidosPorEntregador} entregas ativas${lotado ? " - limite atingido" : ""}`}
+                primaryTypographyProps={{ fontWeight: 900, color: disabled ? "#94a3b8" : "#0f172a" }}
+                secondaryTypographyProps={{ color: lotado ? "#b91c1c" : online ? "#15803d" : "#64748b", fontWeight: 700 }}
+              />
+            </MenuItem>
+          );
+        })}
+      </Menu>
+
+      <Dialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 950 }}>
+          Atalhos da operação
+          <IconButton aria-label="Fechar atalhos" onClick={() => setShortcutsOpen(false)} sx={{ position: "absolute", right: 10, top: 10 }}>
+            <HelpOutlineRoundedIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers>
+          <Typography sx={{ color: "#64748b", fontSize: 12, mb: 1.5 }}>
+            Use os atalhos fora dos campos de texto para trabalhar com menos cliques.
+          </Typography>
+          <Stack gap={1}>
+            {[
+              ["Alt + N", "Novo pedido de balcão"],
+              ["Alt + C", "Abrir Caixa"],
+              ["Alt + I", "Configuração de impressão"],
+              ["Alt + D", "Central de Saúde"],
+              ["?", "Mostrar esta ajuda"],
+              ["Esc", "Fechar esta ajuda"],
+            ].map(([shortcut, description]) => (
+              <Stack key={shortcut} direction="row" justifyContent="space-between" alignItems="center" gap={2} sx={{ p: 1.2, borderRadius: 2.5, bgcolor: "#f8fafc" }}>
+                <Typography sx={{ color: "#526076", fontSize: 12.5, fontWeight: 800 }}>{description}</Typography>
+                <Chip label={shortcut} variant="outlined" sx={{ fontFamily: "monospace", fontWeight: 950 }} />
+              </Stack>
+            ))}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => navigate("/guia")}>Abrir Guia rápido</Button>
+          <Button variant="contained" onClick={() => setShortcutsOpen(false)}>Entendi</Button>
+        </DialogActions>
+      </Dialog>
+
       <PedidoBalcaoModal
         open={modalBalcaoOpen}
         onClose={() => setModalBalcaoOpen(false)}
@@ -2300,33 +3177,84 @@ export default function Home() {
 
 
 
-      <Dialog open={botQrOpen} onClose={() => setBotQrOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 950 }}>Conectar WhatsApp do bot</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} alignItems="center" sx={{ py: 1 }}>
-            {botQrLoading ? (
-              <CircularProgress />
-            ) : botQr ? (
-              String(botQr).startsWith("data:image") ? (
-                <Box component="img" src={botQr} alt="QR Code WhatsApp" sx={{ width: 240, height: 240, objectFit: "contain" }} />
-              ) : (
-                <Box sx={{ bgcolor: "#fff", p: 2, borderRadius: 2 }}>
-                  <QRCode value={botQr} size={220} />
-                </Box>
-              )
-            ) : (
-              <Typography variant="body2" sx={{ color: "#64748b", textAlign: "center" }}>
-                O bot está iniciando. Aguarde alguns segundos e clique em atualizar QR.
-              </Typography>
+      <Dialog open={botQrOpen} onClose={() => setBotQrOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 950, display: "flex", alignItems: "center", gap: 1 }}>
+          <WhatsAppIcon sx={{ color: "#16a34a" }} /> Conectar WhatsApp do bot
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2.2} alignItems="center" sx={{ py: 1 }}>
+            <Alert severity={botConectado ? "success" : "info"} sx={{ width: "100%", borderRadius: 3, fontWeight: 750 }}>
+              {botQrMessage || "Preparando conexão com o WhatsApp..."}
+            </Alert>
+
+            {!botConectado && (
+              <Paper elevation={0} sx={{ width: "100%", p: 1.5, borderRadius: 3, bgcolor: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.2} justifyContent="center">
+                  {["Abra o WhatsApp no celular", "Acesse Aparelhos conectados", "Toque em Conectar aparelho e escaneie"].map((step, index) => (
+                    <Box key={step} sx={{ flex: 1, display: "flex", gap: 0.8, alignItems: "flex-start" }}>
+                      <Avatar sx={{ width: 24, height: 24, bgcolor: "#16a34a", fontSize: 12, fontWeight: 950 }}>{index + 1}</Avatar>
+                      <Typography sx={{ fontSize: 12, color: "#475569", fontWeight: 750 }}>{step}</Typography>
+                    </Box>
+                  ))}
+                </Stack>
+              </Paper>
             )}
-            <Typography variant="body2" sx={{ color: "#64748b", textAlign: "center" }}>
-              Escaneie pelo WhatsApp do restaurante. Depois de conectado, o status ficará verde automaticamente.
-            </Typography>
+
+            {botConectado ? (
+              <Box sx={{ width: 170, height: 170, borderRadius: "50%", bgcolor: "rgba(22,163,74,.10)", color: "#16a34a", display: "grid", placeItems: "center" }}>
+                <CheckCircleIcon sx={{ fontSize: 92 }} />
+              </Box>
+            ) : botQr ? (
+              <Box sx={{ bgcolor: "#fff", p: 2, borderRadius: 4, border: "1px solid #e2e8f0", boxShadow: "0 18px 45px rgba(15,23,42,.12)" }}>
+                {String(botQr).startsWith("data:image") ? (
+                  <Box component="img" src={botQr} alt="QR Code WhatsApp" sx={{ width: 260, height: 260, display: "block", objectFit: "contain" }} />
+                ) : (
+                  <QRCode value={botQr} size={260} />
+                )}
+              </Box>
+            ) : (
+              <Box sx={{ width: 260, height: 260, borderRadius: 4, bgcolor: "#f8fafc", border: "1px dashed #cbd5e1", display: "grid", placeItems: "center", textAlign: "center", p: 3 }}>
+                <Stack alignItems="center" spacing={1.2}>
+                  <CircularProgress size={36} />
+                  <Typography variant="body2" sx={{ color: "#64748b", fontWeight: 750 }}>Gerando QR Code automaticamente...</Typography>
+                </Stack>
+              </Box>
+            )}
+            {!botConectado && <Typography variant="caption" sx={{ color: "#94a3b8", textAlign: "center" }}>A tela reconhece a conexão automaticamente. Não é necessário clicar várias vezes em atualizar.</Typography>}
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setBotQrOpen(false)}>Fechar</Button>
-          <Button variant="contained" onClick={abrirQrBot} disabled={botQrLoading}>Atualizar QR</Button>
+          {!botConectado && <Button variant="contained" startIcon={<QrCode2Icon />} onClick={abrirQrBot} disabled={botQrLoading}>Gerar novo QR</Button>}
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={ifoodCancel.open} onClose={() => !ifoodCancel.loading && setIfoodCancel({ open: false, pedido: null, reasons: [], reasonCode: "", loading: false })} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 950, color: "#b91c1c" }}>Cancelar pedido iFood</DialogTitle>
+        <DialogContent dividers>
+          <Alert severity="warning" sx={{ mb: 2, borderRadius: 2.5 }}>
+            O pedido só será removido depois que o iFood confirmar o cancelamento.
+          </Alert>
+          <TextField
+            select
+            fullWidth
+            label="Motivo aceito pelo iFood"
+            value={ifoodCancel.reasonCode}
+            onChange={(event) => setIfoodCancel((prev) => ({ ...prev, reasonCode: event.target.value }))}
+            disabled={ifoodCancel.loading}
+            helperText="Selecione o motivo que corresponde ao ocorrido. Cancelamentos excessivos podem gerar penalidades."
+          >
+            {ifoodCancel.reasons.map((reason) => (
+              <MenuItem key={String(reason.code || reason.id)} value={String(reason.code || reason.id)}>
+                {reason.code || reason.id} — {reason.description || reason.descricao || reason.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          {ifoodCancel.loading && <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}><CircularProgress size={24} /></Box>}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setIfoodCancel({ open: false, pedido: null, reasons: [], reasonCode: "", loading: false })} disabled={ifoodCancel.loading}>Voltar</Button>
+          <Button variant="contained" color="error" onClick={confirmarCancelamentoIfood} disabled={ifoodCancel.loading || !ifoodCancel.reasonCode}>Solicitar cancelamento</Button>
         </DialogActions>
       </Dialog>
 
@@ -2362,8 +3290,9 @@ export default function Home() {
       {/* SNACKBAR */}
       <Snackbar
         open={snackbar.open}
-        autoHideDuration={3200}
+        autoHideDuration={4500}
         onClose={() => setSnackbar({ ...snackbar, open: false })}
+        anchorOrigin={{ vertical: "top", horizontal: "right" }}
       >
         <Alert
           severity={snackbar.severity}
@@ -2382,6 +3311,7 @@ export default function Home() {
         onImprimirCozinha={handleImprimirCozinha}
         onAvancar={avancarPedido}
         onFinalizar={finalizarEntrega}
+        onAtualizarRastreio={atualizarRastreioIfood}
         tempoMedioEntregaMin={tempoMedioEntregaMin}
         nowMs={nowTick}
       />

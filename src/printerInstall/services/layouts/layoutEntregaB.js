@@ -4,306 +4,128 @@ const moment = require("moment");
 const ESC = "\x1B";
 const GS = "\x1D";
 const LF = "\x0A";
+const LEFT = ESC + "a" + "\x00";
+const CENTER = ESC + "a" + "\x01";
+const NORMAL = ESC + "!" + "\x00";
+const DOUBLE = ESC + "!" + "\x30";
+const BOLD = ESC + "E" + "\x01";
+const BOLD_OFF = ESC + "E" + "\x00";
 
-const ALIGN_LEFT = ESC + "a" + "\x00";
-const ALIGN_CENTER = ESC + "a" + "\x01";
-const ALIGN_RIGHT = ESC + "a" + "\x02";
-const TEXT_NORMAL = ESC + "!" + "\x00";
-const TEXT_DOUBLE = ESC + "!" + "\x30";
-const CUT_FULL = GS + "V" + "\x00";
-const CUT_PARTIAL = GS + "V" + "\x01";
+const text = (value, fallback = "") => String(value ?? "").trim() || fallback;
+const first = (...values) => values.map((value) => text(value)).find(Boolean) || "";
+const number = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
+const money = (value) => `R$ ${number(value).toFixed(2).replace(".", ",")}`;
 
-function safeStr(v, fallback = "") {
-  const s = (v ?? "").toString().trim();
-  return s || fallback;
-}
-
-function safeNumber(v, fallback = 0) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function moneyBR(v) {
-  return `R$ ${safeNumber(v, 0).toFixed(2).replace(".", ",")}`;
-}
-
-function labelize(v) {
-  const s = safeStr(v, "").toLowerCase();
-  if (!s) return "---";
-  const map = {
-    pix: "PIX",
-    dinheiro: "Dinheiro",
-    cartao: "Cartão",
-    cartão: "Cartão",
-    credito: "Cartão crédito",
-    crédito: "Cartão crédito",
-    debito: "Cartão débito",
-    débito: "Cartão débito",
-    misto: "Misto",
-    pendente: "Pendente",
-    pago: "Pago",
-    approved: "Aprovado",
-    aguardando_pagamento: "Aguardando pagamento",
-  };
-  return map[s] || safeStr(v, "---");
-}
-
-function firstValue(...values) {
-  for (const v of values) {
-    const s = safeStr(v, "");
-    if (s) return s;
+function wrap(value, columns) {
+  const output = [];
+  let remaining = text(value);
+  while (remaining.length > columns) {
+    let position = remaining.lastIndexOf(" ", columns);
+    if (position <= 0) position = columns;
+    output.push(remaining.slice(0, position));
+    remaining = remaining.slice(position).trimStart();
   }
-  return "";
+  if (remaining) output.push(remaining);
+  return output;
 }
 
-function getNumeroPedido(dados = {}) {
-  const n = firstValue(
-    dados.numeroPedido,
-    dados.numeroDoPedido,
-    dados.pedidoNumero,
-    dados.codigoPedido,
-    dados.codigo,
-    dados.code,
-    dados.numero
-  );
-  if (n) return n;
-  return dados?._id ? String(dados._id).slice(-6) : "----";
-}
-
-function getRestaurantName(dados = {}, printSettings = {}) {
-  return firstValue(
-    printSettings?.restaurantName,
-    printSettings?.nomeRestaurante,
-    printSettings?.restauranteNome,
-    printSettings?.empresaNome,
-    dados?.nomeRestaurante,
-    dados?.restauranteNome,
-    dados?.nomeLoja,
-    dados?.lojaNome,
-    dados?.nomeEmpresa,
-    dados?.empresaNome,
-    dados?.estabelecimentoNome,
-    dados?.merchantName,
-    dados?.restaurantName,
-    dados?.restaurante?.nome,
-    dados?.restaurante?.nomeFantasia,
-    dados?.empresa?.nome,
-    dados?.empresa?.nomeFantasia,
-    dados?.loja?.nome,
-    dados?.estabelecimento?.nome
-  ) || "Movyo Food";
-}
-
-function getFormaPagamento(dados = {}) {
-  return firstValue(
-    dados.formaPagamento,
-    dados.metodoPagamento,
-    dados.tipoPagamento,
-    dados.pagamento?.forma,
-    dados.pagamento?.metodo,
-    dados.pagamento?.tipo,
-    dados.paymentMethod,
-    dados.payment_method
-  );
-}
-
-function getStatusPagamento(dados = {}) {
-  return firstValue(
-    dados.statusPagamento,
-    dados.pagamentoStatus,
-    dados.pagamento?.status,
-    dados.status_payment,
-    dados.paymentStatus
-  );
-}
-
-function getVendedor(dados = {}) {
-  return firstValue(
-    dados.vendedor,
-    dados.vendedorNome,
-    dados.nomeVendedor,
-    dados.garcom,
-    dados.garcomNome,
-    dados.nomeGarcom,
-    dados.usuario,
-    dados.usuarioNome,
-    dados.criadoPor,
-    dados.atendente
-  );
-}
-
-function getCutCmd(cutMode) {
-  const mode = (cutMode || "full").toLowerCase();
+function cut(mode) {
   if (mode === "none") return "";
-  if (mode === "partial") return CUT_PARTIAL;
-  return CUT_FULL;
+  return GS + "V" + (mode === "partial" ? "\x01" : "\x00");
 }
 
-function wrapText(text, columns) {
-  const maxCol = Number(columns) || 48;
-  const t = safeStr(text, "");
-  if (!t) return [];
-  const out = [];
-  let rest = t;
-  while (rest.length > maxCol) {
-    let idx = rest.lastIndexOf(" ", maxCol);
-    if (idx <= 0) idx = maxCol;
-    out.push(rest.slice(0, idx));
-    rest = rest.slice(idx).trimStart();
-  }
-  if (rest) out.push(rest);
-  return out;
+function optionNames(value) {
+  const list = Array.isArray(value)
+    ? value
+    : value && typeof value === "object"
+      ? Object.values(value).flat()
+      : [];
+  return list.map((item) => typeof item === "string" ? item : first(item?.nome, item?.label, item?.descricao)).filter(Boolean);
 }
 
-function formatarLinha(nome, valor, columns) {
-  const maxCol = Number(columns) || 48;
-  const v = safeStr(valor, "");
-  const maxNome = Math.max(1, maxCol - v.length - 1);
-  let n = safeStr(nome, "");
-  if (n.length > maxNome) n = n.substring(0, maxNome);
-  const espacos = maxCol - n.length - v.length;
-  return n + " ".repeat(espacos > 0 ? espacos : 1) + v + LF;
-}
-
-function normalizeExtrasList(value) {
-  if (!value) return [];
-  if (Array.isArray(value)) return value;
-  if (typeof value === "object") return Object.values(value).flat();
-  if (typeof value === "string") return value.split(/[;,]/).map((s) => s.trim()).filter(Boolean);
-  return [];
-}
-
-function getExtraName(extra) {
-  if (typeof extra === "string") return extra;
-  return firstValue(extra?.nome, extra?.name, extra?.titulo, extra?.descricao, extra?.label, extra?.opcao, extra?.sabor);
-}
-
-function getExtraQty(extra) {
-  if (typeof extra !== "object" || !extra) return "";
-  const qtd = extra.qtd ?? extra.quantidade ?? extra.qty;
-  const n = Number(qtd);
-  return Number.isFinite(n) && n > 1 ? `${n}x ` : "";
-}
-
-function getExtraPrice(extra) {
-  if (typeof extra !== "object" || !extra) return null;
-  const val = extra.precoTotal ?? extra.valorTotal ?? extra.preco ?? extra.valor ?? extra.price;
-  const n = Number(val);
-  return Number.isFinite(n) && n !== 0 ? moneyBR(n) : null;
-}
-
-function collectExtras(item = {}) {
-  const lists = [
-    item.adicionais,
-    item.adicionaisSelecionados,
-    item.opcoes,
-    item.opcoesSelecionadas,
-    item.opcionais,
-    item.complementos,
-    item.complementosSelecionados,
-    item.personalizacoes,
-    item.modificadores,
+function itemDetails(item) {
+  const details = [];
+  const flavors = optionNames(item.saboresSelecionados || item.sabores);
+  if (flavors.length) details.push(`Sabores: ${flavors.join(" / ")}`);
+  [
+    item.bordaSelecionada,
+    item.adicionaisSelecionados || item.adicionais,
+    item.complementosSelecionados || item.complementos,
     item.extras,
-    item.saboresSelecionados,
-    item.sabores,
-  ];
-
-  const out = [];
-  lists.forEach((list) => {
-    normalizeExtrasList(list).forEach((extra) => {
-      const name = getExtraName(extra);
-      if (!name) return;
-      const qty = getExtraQty(extra);
-      const price = getExtraPrice(extra);
-      out.push({ text: `${qty}${name}`, price });
-    });
-  });
-  return out;
+  ].forEach((value) => optionNames(value).forEach((name) => details.push(`+ ${name}`)));
+  const observation = first(item.observacao, item.obs, item.observacoes);
+  if (observation) details.push(`OBS: ${observation}`);
+  return details;
 }
 
-module.exports = function gerarTextoEntregaA(dados, printSettings = {}) {
-  const columns = Number(printSettings?.columns) || 48;
-  const feedLines = Number(printSettings?.feedLines ?? 3) || 3;
-  const cutMode = printSettings?.cutMode || "full";
-  const encoding = (printSettings?.encoding || "win1252").toLowerCase();
+module.exports = function gerarTextoEntregaB(data = {}, settings = {}) {
+  const columns = Number(settings.columns) || 48;
+  const feedLines = Number.isFinite(Number(settings.feedLines)) ? Number(settings.feedLines) : 3;
+  const encoding = String(settings.encoding || "win1252").toLowerCase();
+  const orderNumber = first(data.numeroPedido, data.codigoPedido, data.numero, data._id?.slice?.(-6)) || "----";
+  const storeName = first(settings.restaurantName, settings.nomeRestaurante, data.nomeRestaurante, data.restauranteNome) || "Movyo Food";
+  const address = [
+    first(data.enderecoRua, data.enderecoCliente, data.endereco),
+    first(data.enderecoNumero, data.residenciaNumero),
+    first(data.bairro, data.residenciaBairro),
+  ].filter(Boolean).join(", ");
 
-  const numeroPedido = getNumeroPedido(dados);
-  const formaPagamento = getFormaPagamento(dados);
-  const statusPagamento = getStatusPagamento(dados);
-  const vendedor = getVendedor(dados);
-
-  const rua = firstValue(dados?.enderecoRua, dados?.enderecoCliente, dados?.endereco, dados?.rua) || "---";
-  const numCasa = firstValue(dados?.enderecoNumero, dados?.residenciaNumero, dados?.numeroCasa);
-  const bairro = firstValue(dados?.enderecoBairro, dados?.residenciaBairro, dados?.bairro);
-  const complemento = firstValue(dados?.complemento, dados?.Complemento, dados?.residenciaComplemento);
-  const referencia = firstValue(dados?.referencia, dados?.enderecoReferencia, dados?.residenciaReferencia);
-  const observacaoPedido = firstValue(dados?.observacao, dados?.obs, dados?.observacoes);
-
-  let texto = "";
-  wrapText(getRestaurantName(dados, printSettings), columns).forEach((l) => (texto += ALIGN_CENTER + TEXT_DOUBLE + l + LF));
-  texto += TEXT_NORMAL + ALIGN_CENTER + `PEDIDO #${numeroPedido}` + LF;
-  texto += ALIGN_CENTER + moment().format("DD/MM/YYYY HH:mm") + LF;
-  texto += "-".repeat(columns) + LF;
-
-  texto += ALIGN_LEFT;
-  texto += `Cliente: ${firstValue(dados?.cliente, dados?.nomeCliente) || "---"}` + LF;
-  const telefone = firstValue(dados?.telefone, dados?.telefoneCliente, dados?.celular);
-  if (telefone) texto += `Telefone: ${telefone}` + LF;
-  if (formaPagamento) texto += `Pagamento: ${labelize(formaPagamento)}` + LF;
-  if (statusPagamento) texto += `Status pag.: ${labelize(statusPagamento)}` + LF;
-  if (vendedor) texto += `Vendedor: ${vendedor}` + LF;
-
-  const enderecoCompleto = numCasa ? `${rua}, ${numCasa}` : rua;
-  if (enderecoCompleto && enderecoCompleto !== "---") texto += `Endereço: ${enderecoCompleto}` + LF;
-  if (bairro) texto += `Bairro: ${bairro}` + LF;
-  if (complemento) texto += `Complemento: ${complemento}` + LF;
-  if (referencia) texto += `Referência: ${referencia}` + LF;
-
-  if (observacaoPedido) {
-    texto += "-".repeat(columns) + LF;
-    texto += "OBSERVAÇÃO DO PEDIDO:" + LF;
-    wrapText(observacaoPedido, columns).forEach((l) => (texto += l + LF));
+  let output = CENTER + DOUBLE + BOLD + "EXPEDIÇÃO" + LF;
+  output += NORMAL + BOLD_OFF;
+  wrap(storeName, columns).forEach((line) => { output += line + LF; });
+  output += DOUBLE + BOLD + `PEDIDO #${orderNumber}` + LF + NORMAL + BOLD_OFF;
+  const origem = first(data.origem, data.marketplace, data.canalVenda).toLowerCase();
+  if (origem === "ifood") {
+    const provider = first(data.deliveryProvider, data.externalPayload?.order?.delivery?.deliveredBy).toUpperCase();
+    output += CENTER + DOUBLE + BOLD + "*** IFOOD ***" + LF + NORMAL + BOLD_OFF;
+    output += CENTER + BOLD + (provider === "IFOOD" ? "ENTREGA IFOOD" : provider === "MERCHANT" ? "ENTREGA DA LOJA" : "PEDIDO IFOOD") + BOLD_OFF + LF;
+    if (String(data.externalOrderTiming || "").toUpperCase() === "SCHEDULED" && data.scheduledTo) output += CENTER + BOLD + `AGENDADO: ${moment(data.scheduledTo).format("DD/MM HH:mm")}` + BOLD_OFF + LF;
   }
+  if (first(data.viaLabel)) output += BOLD + first(data.viaLabel) + BOLD_OFF + LF;
+  output += moment().format("DD/MM/YYYY HH:mm") + LF;
+  output += "=".repeat(columns) + LF + LEFT;
 
-  texto += "-".repeat(columns) + LF;
+  output += BOLD + `CLIENTE: ${first(data.cliente, data.nomeCliente) || "---"}` + BOLD_OFF + LF;
+  if (first(data.telefone, data.telefoneCliente)) output += `Telefone: ${first(data.telefone, data.telefoneCliente)}` + LF;
+  if (origem === "ifood" && data.pickupCode) output += BOLD + `Codigo coleta: ${data.pickupCode}` + BOLD_OFF + LF;
+  if (origem === "ifood" && data.deliveryLocalizer) output += BOLD + `Localizador: ${data.deliveryLocalizer}` + BOLD_OFF + LF;
+  if (address) wrap(`ENTREGA: ${address}`, columns).forEach((line) => { output += BOLD + line + BOLD_OFF + LF; });
+  if (first(data.referencia, data.residenciaReferencia)) {
+    wrap(`Referência: ${first(data.referencia, data.residenciaReferencia)}`, columns).forEach((line) => { output += line + LF; });
+  }
+  if (origem === "ifood" && data.deliveryObservations) {
+    output += BOLD + "OBS. ENTREGA IFOOD:" + BOLD_OFF + LF;
+    wrap(data.deliveryObservations, columns).forEach((line) => { output += line + LF; });
+  }
+  output += "=".repeat(columns) + LF;
 
-  const itens = Array.isArray(dados?.itens) ? dados.itens : [];
-  itens.forEach((item) => {
-    const nomeItem = firstValue(item?.nome, item?.produto, item?.descricao);
-    if (!nomeItem || nomeItem.toLowerCase() === "entrega") return;
-
-    const qtd = safeStr(item?.qtd ?? item?.quantidade ?? 1, "1");
-    const precoNum = item?.precoTotal ?? item?.valorTotal ?? item?.subtotal ?? item?.preco ?? item?.precoUnitario ?? item?.valor ?? 0;
-    texto += formatarLinha(`${qtd}x ${nomeItem}`, moneyBR(precoNum), columns);
-
-    collectExtras(item).forEach((extra) => {
-      if (extra.price) texto += formatarLinha(`  + ${extra.text}`, extra.price, columns);
-      else wrapText(`  + ${extra.text}`, columns).forEach((l) => (texto += l + LF));
-    });
-
-    const obsItem = firstValue(item?.observacao, item?.obs, item?.observacoes, item?.observacaoItem);
-    if (obsItem) wrapText(`  Obs: ${obsItem}`, columns).forEach((l) => (texto += l + LF));
-
-    texto += "-".repeat(columns) + LF;
+  (Array.isArray(data.itens) ? data.itens : []).forEach((item) => {
+    const name = first(item.nome, item.descricao, item.produto);
+    if (!name || name.toLowerCase() === "entrega") return;
+    output += BOLD + `[ ] ${first(item.quantidade, item.qtd, 1)}x ${name}` + BOLD_OFF + LF;
+    itemDetails(item).forEach((detail) => wrap(`    ${detail}`, columns).forEach((line) => { output += line + LF; }));
+    output += "-".repeat(columns) + LF;
   });
 
-  const entregaItem = itens.find((i) => safeStr(i?.nome, "").toLowerCase() === "entrega");
-  if (entregaItem) {
-    const vEntrega = entregaItem?.precoTotal ?? entregaItem?.valorTotal ?? entregaItem?.preco ?? entregaItem?.valor ?? 0;
-    texto += formatarLinha("Taxa de entrega", moneyBR(vEntrega), columns);
+  const observation = first(data.observacao, data.obs, data.observacoes);
+  if (observation) {
+    output += BOLD + "OBSERVAÇÃO GERAL:" + BOLD_OFF + LF;
+    wrap(observation, columns).forEach((line) => { output += line + LF; });
+    output += "-".repeat(columns) + LF;
   }
 
-  texto += LF + ALIGN_RIGHT + TEXT_DOUBLE + `Total: ${moneyBR(dados?.total ?? dados?.valorTotal ?? dados?.subtotal ?? 0)}` + LF;
-  texto += LF.repeat(2);
-  texto += ALIGN_CENTER + TEXT_NORMAL;
-  texto += "Obrigado pela preferência!" + LF;
-  texto += LF.repeat(Math.max(0, feedLines));
-  texto += getCutCmd(cutMode);
+  output += BOLD + `Pagamento: ${first(data.formaPagamentoLabel, data.formaPagamento) || "Não informado"}` + BOLD_OFF + LF;
+  if (data?.pagamento?.brand) output += `Bandeira: ${data.pagamento.brand}` + LF;
+  if (Number(data?.pagamento?.changeFor || 0) > 0) output += `Troco para: ${money(data.pagamento.changeFor)}` + LF;
+  output += DOUBLE + BOLD + `TOTAL ${money(data.total ?? data.valorTotal)}` + LF + NORMAL + BOLD_OFF;
+  output += CENTER + "CONFERIDO: __________________" + LF;
+  output += LF.repeat(Math.max(0, feedLines)) + cut(settings.cutMode || "full");
 
   try {
-    if (encoding === "utf8" || encoding === "utf-8") return Buffer.from(texto, "utf8");
-    return iconv.encode(texto, encoding);
-  } catch (e) {
-    return iconv.encode(texto, "win1252");
+    return encoding === "utf8" || encoding === "utf-8"
+      ? Buffer.from(output, "utf8")
+      : iconv.encode(output, encoding);
+  } catch {
+    return iconv.encode(output, "win1252");
   }
 };

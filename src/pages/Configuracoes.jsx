@@ -22,12 +22,21 @@ import {
   Tab,
   Chip,
   Tooltip,
+  IconButton,
 } from "@mui/material";
 import axios from "axios";
 import { io } from "socket.io-client";
 import { useLocation } from "react-router-dom";
 import { resolveAssetUrl, resolveLogoUrl } from "../utils/resolveAssetUrl";
 import { enviarParaImpressao } from "../utils/enviarImpressao";
+import PrintSettingsExperience from "../components/PrintSettingsExperience";
+import {
+  PRINT_SERVICE_TOKEN,
+  normalizePrintOperation,
+  readPrintOperationSettings,
+  toCloudPrintOperation,
+  writePrintOperationSettings,
+} from "../services/printProfiles";
 
 import StorefrontIcon from "@mui/icons-material/Storefront";
 import PlaceIcon from "@mui/icons-material/Place";
@@ -36,6 +45,9 @@ import SettingsIcon from "@mui/icons-material/Settings";
 import LockResetIcon from "@mui/icons-material/LockReset";
 import IntegrationInstructionsIcon from "@mui/icons-material/IntegrationInstructions";
 import PrintIcon from "@mui/icons-material/Print";
+import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import DeliveryDiningRoundedIcon from "@mui/icons-material/DeliveryDiningRounded";
+import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 
 import MessageIcon from "@mui/icons-material/Message";
 
@@ -186,6 +198,7 @@ const Configuracoes = () => {
     slugIdentificador: "",
     horariosFuncionamento: defaultHorarios,
     tempoMedioEntregaMin: 45,
+    tempoAutoCancelamentoVitrineMin: 6,
     maxPedidosPorEntregador: 3,
     enderecoCep: "",
     enderecoRua: "",
@@ -222,6 +235,10 @@ const Configuracoes = () => {
   const [loading, setLoading] = useState(false);
   const [loadingMP, setLoadingMP] = useState(false);
   const [loadingToggleCartao, setLoadingToggleCartao] = useState(false);
+  const [loadingIfood, setLoadingIfood] = useState(false);
+  const [ifoodStatus, setIfoodStatus] = useState(null);
+  const [ifoodAuthorizationCode, setIfoodAuthorizationCode] = useState("");
+  const [ifoodMerchantId, setIfoodMerchantId] = useState("");
 
   const [mensagem, setMensagem] = useState("");
   const [tipoMensagem, setTipoMensagem] = useState("success");
@@ -250,6 +267,8 @@ const Configuracoes = () => {
   const [cozinhaCutModePrint, setCozinhaCutModePrint] = useState("full");
   const [cozinhaEncodingPrint, setCozinhaEncodingPrint] = useState("win1252");
   const [cozinhaViasPrint, setCozinhaViasPrint] = useState(1);
+  const [printOperation, setPrintOperation] = useState(() => readPrintOperationSettings());
+  const [savingPrintOperation, setSavingPrintOperation] = useState(false);
 
   // status do serviço
   const [servicoOnline, setServicoOnline] = useState(false);
@@ -326,6 +345,7 @@ const normalizeRestauranteConfig = (data = {}, prev = {}) => {
       longitude: localizacaoRaw?.longitude ?? null,
     },
     tempoMedioEntregaMin: data?.tempoMedioEntregaMin ?? prev.tempoMedioEntregaMin ?? 45,
+    tempoAutoCancelamentoVitrineMin: data?.tempoAutoCancelamentoVitrineMin ?? prev.tempoAutoCancelamentoVitrineMin ?? 6,
     maxPedidosPorEntregador: data?.maxPedidosPorEntregador ?? prev.maxPedidosPorEntregador ?? 3,
     logoUrl: resolveLogoUrl(data, prev.logoUrl || prev.logoSlug || ""),
     logoSlug: data?.logoSlug || prev.logoSlug || "",
@@ -349,6 +369,7 @@ const normalizeRestauranteConfig = (data = {}, prev = {}) => {
     () =>
       io(PRINT_SERVICE_URL, {
         transports: ["websocket"],
+        auth: { client: "movyo-desktop", token: PRINT_SERVICE_TOKEN },
         autoConnect: false,
         reconnection: true,
         reconnectionAttempts: Infinity,
@@ -578,6 +599,125 @@ const normalizeRestauranteConfig = (data = {}, prev = {}) => {
       toast("error", "Não consegui atualizar o status do Mercado Pago.");
     } finally {
       setLoadingMP(false);
+    }
+  };
+
+  // -------- iFood (user code + webhook) --------
+  const abrirLinkExterno = async (url) => {
+    if (!url) return;
+    if (window.electron?.openExternal) return await window.electron.openExternal(url);
+    if (window.electronAPI?.openExternal) return await window.electronAPI.openExternal(url);
+    window.open(url, "_blank", "noopener,noreferrer");
+    return { ok: true, web: true };
+  };
+
+  const copiarTexto = async (text, label = "Texto") => {
+    try {
+      await navigator.clipboard.writeText(String(text || ""));
+      toast("success", `${label} copiado.`);
+    } catch {
+      toast("info", `Copie manualmente: ${text}`);
+    }
+  };
+
+  const refreshStatusIfood = async () => {
+    const token = getToken();
+    if (!token) throw new Error("Token nÃ£o encontrado (_token).");
+    const { data } = await axios.get(`${API_URL}/api/ifood/status`, {
+      headers: { Authorization: token },
+    });
+    setIfoodStatus(data || null);
+    if (data?.merchantId && !ifoodMerchantId) setIfoodMerchantId(data.merchantId);
+    setForm((prev) => ({
+      ...prev,
+      ifoodStatus: data?.ativo ?? data?.conectado ?? prev.ifoodStatus,
+      ifoodIdentificador: data?.merchantId || prev.ifoodIdentificador || "",
+      ifood: {
+        ...(prev.ifood || {}),
+        ...(data?.ifood || {}),
+      },
+    }));
+    return data;
+  };
+
+  const gerarCodigoIfood = async () => {
+    try {
+      setLoadingIfood(true);
+      const token = getToken();
+      if (!token) throw new Error("Token nÃ£o encontrado (_token).");
+      const { data } = await axios.post(`${API_URL}/api/ifood/user-code`, {}, {
+        headers: { Authorization: token },
+      });
+      setIfoodStatus((prev) => ({ ...(prev || {}), ...(data || {}) }));
+      toast("success", "CÃ³digo iFood gerado. Autorize no Portal do Parceiro.");
+      if (data?.verificationUrlComplete) abrirLinkExterno(data.verificationUrlComplete);
+    } catch (error) {
+      console.error(error);
+      toast("error", error?.response?.data?.message || "NÃ£o consegui gerar o cÃ³digo iFood.");
+    } finally {
+      setLoadingIfood(false);
+    }
+  };
+
+  const confirmarVinculoIfood = async () => {
+    try {
+      setLoadingIfood(true);
+      const token = getToken();
+      if (!token) throw new Error("Token nÃ£o encontrado (_token).");
+      if (!String(ifoodAuthorizationCode || "").trim()) {
+        toast("error", "Cole o cÃ³digo de autorizaÃ§Ã£o exibido no Portal iFood.");
+        return;
+      }
+      const { data } = await axios.post(`${API_URL}/api/ifood/complete`, {
+        authorizationCode: ifoodAuthorizationCode.trim(),
+        merchantId: ifoodMerchantId.trim(),
+      }, {
+        headers: { Authorization: token },
+      });
+      setIfoodAuthorizationCode("");
+      setIfoodMerchantId(data?.merchantId || ifoodMerchantId);
+      await refreshStatusIfood();
+      toast("success", "iFood conectado ao MOVYO com sucesso.");
+    } catch (error) {
+      console.error(error);
+      toast("error", error?.response?.data?.message || "NÃ£o consegui confirmar o vÃ­nculo iFood.");
+    } finally {
+      setLoadingIfood(false);
+    }
+  };
+
+  const desconectarIfood = async () => {
+    try {
+      setLoadingIfood(true);
+      const token = getToken();
+      if (!token) throw new Error("Token nÃ£o encontrado (_token).");
+      await axios.post(`${API_URL}/api/ifood/disconnect`, {}, { headers: { Authorization: token } });
+      setIfoodAuthorizationCode("");
+      setIfoodMerchantId("");
+      setForm((prev) => ({ ...prev, ifoodStatus: false, ifoodIdentificador: "" }));
+      await refreshStatusIfood();
+      toast("success", "iFood desconectado.");
+    } catch (error) {
+      console.error(error);
+      toast("error", error?.response?.data?.message || "NÃ£o consegui desconectar o iFood.");
+    } finally {
+      setLoadingIfood(false);
+    }
+  };
+
+  const criarPedidoTesteIfood = async () => {
+    try {
+      setLoadingIfood(true);
+      const token = getToken();
+      if (!token) throw new Error("Token nÃ£o encontrado (_token).");
+      const { data } = await axios.post(`${API_URL}/api/ifood/pedido-teste`, {}, { headers: { Authorization: token } });
+      await refreshStatusIfood();
+      toast("success", `Pedido teste iFood criado (${data?.pedido?.numeroPedido || "sem nÃºmero"}).`);
+    } catch (error) {
+      console.error(error);
+      toast("error", error?.response?.data?.message || "NÃ£o consegui criar o pedido teste iFood.");
+    } finally {
+      setLoadingIfood(false);
     }
   };
 
@@ -811,6 +951,7 @@ async function fetchConfig() {
 
     if (response.data) {
       setForm((prev) => normalizeRestauranteConfig(response.data, prev));
+      setPrintOperation(readPrintOperationSettings(response.data.configuracaoImpressao));
 
       if (response.data?.logoUrl) {
         setLogoPreview(`${normalizeApiUrl(response.data.logoUrl)}?v=${Date.now()}`);
@@ -820,6 +961,7 @@ async function fetchConfig() {
 
     // Não bloquear a tela de configurações esperando Mercado Pago/externos.
     refreshStatusMercadoPago().catch(() => {});
+    refreshStatusIfood().catch(() => {});
 
     toast("success", "Dados carregados com sucesso!");
   } catch (error) {
@@ -881,7 +1023,7 @@ const handleChange = (e) => {
   }
 
   // ✅ campos numéricos do restaurante
-  if (name === "tempoMedioEntregaMin" || name === "maxPedidosPorEntregador") {
+  if (name === "tempoMedioEntregaMin" || name === "maxPedidosPorEntregador" || name === "tempoAutoCancelamentoVitrineMin") {
     setForm((prev) => ({
       ...prev,
       [name]: value === "" ? "" : Number(value),
@@ -1129,6 +1271,7 @@ const handleSalvar = async () => {
 
       // ✅ força número pra não ir string
       tempoMedioEntregaMin: Number(form.tempoMedioEntregaMin || 45),
+      tempoAutoCancelamentoVitrineMin: Math.min(6, Math.max(1, Number(form.tempoAutoCancelamentoVitrineMin || 6))),
       maxPedidosPorEntregador: Number(form.maxPedidosPorEntregador || 3),
     };
 
@@ -1313,6 +1456,129 @@ const handleSalvar = async () => {
       toast("error", `Erro no teste da cozinha: ${err?.message || "não foi possível imprimir"}`);
     }
   };
+
+  useEffect(() => {
+    const columns = printOperation.paperWidth === "58" ? 32 : 48;
+    setColunasPrint(columns);
+    setCozinhaColunasPrint(columns);
+  }, [printOperation.paperWidth]);
+
+  const savePrintOperation = async () => {
+    const token = getToken();
+    if (!token) return toast("error", "Faça login novamente para salvar a configuração.");
+
+    const operationWithDevices = normalizePrintOperation({
+      ...printOperation,
+      routes: {
+        ...printOperation.routes,
+        cliente: {
+          ...printOperation.routes.cliente,
+          printerName: impressoraSelecionada,
+          layout: layoutSelecionado,
+          copies: clampInt(viasPrint, 1, 10, 1),
+        },
+        cozinha: {
+          ...printOperation.routes.cozinha,
+          printerName: cozinhaImpressoraSelecionada || impressoraSelecionada,
+          layout: cozinhaLayoutSelecionado || "cozinhaA",
+          copies: clampInt(cozinhaViasPrint, 1, 10, 1),
+        },
+      },
+    });
+
+    try {
+      setSavingPrintOperation(true);
+      handlerSetPrinter();
+      handlerSetKitchenPrinter();
+      const saved = writePrintOperationSettings(operationWithDevices);
+      setPrintOperation(saved);
+      const { data } = await axios.put(
+        `${API_URL}/api/restaurantes/configuracoes`,
+        { configuracaoImpressao: toCloudPrintOperation(saved) },
+        { headers: { Authorization: token } }
+      );
+      if (data?.restaurante) {
+        setForm((prev) => normalizeRestauranteConfig(data.restaurante, prev));
+      }
+      localStorage.setItem("autoImprimir", String(saved.autoPrintEnabled));
+      window.dispatchEvent(new Event("movyo:auto-print-changed"));
+      toast("success", "Central de impressão configurada com sucesso!");
+    } catch (error) {
+      console.error("Erro ao salvar central de impressão:", error);
+      toast("error", error?.response?.data?.mensagem || "Não foi possível salvar a configuração de impressão.");
+    } finally {
+      setSavingPrintOperation(false);
+    }
+  };
+
+  const testPrintDestination = async (destinationId) => {
+    if (destinationId === "cliente") return handleTestPrint();
+    if (destinationId === "cozinha") return handleTestKitchenPrint();
+
+    const route = printOperation.routes.financeiro;
+    const printerName = route.printerName || impressoraSelecionada;
+    if (!printerName) return toast("error", "Selecione a impressora do financeiro antes de testar.");
+    const dadosTeste = {
+      _id: "FINANCEIRO_TESTE",
+      numeroPedido: "FIN-001",
+      origem: "balcao",
+      cliente: "Cliente Teste",
+      formaPagamento: "dinheiro",
+      itens: [
+        { nome: "Hambúrguer completo", quantidade: 1, precoUnitario: 25, precoTotal: 25, setorImpressao: "chapa" },
+      ],
+      total: 25,
+      valorTotal: 25,
+      observacao: "Teste da via financeira",
+      criadoEm: new Date().toISOString(),
+    };
+    try {
+      toast("info", "Enviando teste do financeiro...");
+      await enviarParaImpressao(dadosTeste, {
+        layout: route.layout || "entregaA",
+        printerName,
+        brand: modeloPrintSelecionada || "Generica ESC/POS",
+        tipoImpressao: "balcao",
+        destinationId: "financeiro",
+        routeLabel: route.label,
+        copies: route.copies || 1,
+        pluginOnly: true,
+        origemTeste: true,
+      });
+      toast("success", "Teste do financeiro confirmado pelo serviço.");
+    } catch (error) {
+      toast("error", `Erro no teste do financeiro: ${error?.message || "não foi possível imprimir"}`);
+    }
+  };
+
+  const restartPrintService = async () => {
+    try {
+      const result = await window.electron?.reiniciarServicoImpressao?.();
+      if (result?.ok === false) throw new Error(result.error);
+      toast("info", "Solicitação de reinício enviada. Reconectando...");
+      setTimeout(() => ensurePrintConnected(), 1200);
+    } catch (error) {
+      toast("error", error?.message || "Não foi possível reiniciar o serviço.");
+    }
+  };
+
+  const repairPrintService = async () => {
+    try {
+      const result = await window.electron?.repararServicoImpressao?.();
+      if (result?.ok === false) throw new Error(result.error);
+      toast("info", "O reparo foi iniciado. Confirme a janela do Windows, se aparecer.");
+    } catch (error) {
+      toast("error", error?.message || "Não foi possível iniciar o reparo.");
+    }
+  };
+
+  const ifoodConectado = Boolean(ifoodStatus?.conectado || ifoodStatus?.merchantId);
+  const ifoodWebhookUrl = ifoodStatus?.webhookUrl || `${API_URL}/api/ifood/webhook`;
+  const ifoodEnvOk = Boolean(ifoodStatus?.env?.clientIdConfigurado && ifoodStatus?.env?.clientSecretConfigurado);
+  const ifoodCodeExpired = ifoodStatus?.codeExpiresAt
+    ? new Date(ifoodStatus.codeExpiresAt).getTime() < Date.now()
+    : false;
+
   return (
     <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1200, mx: "auto" }}>
       <Paper elevation={3} sx={{ p: { xs: 2.5, md: 4 }, borderRadius: 3 }}>
@@ -1350,11 +1616,11 @@ const handleSalvar = async () => {
         {/* Snackbar */}
         <Snackbar
           open={mostrarMensagem}
-          autoHideDuration={4000}
+          autoHideDuration={5000}
           onClose={() => setMostrarMensagem(false)}
           anchorOrigin={{ vertical: "top", horizontal: "right" }}
         >
-          <Alert severity={tipoMensagem} onClose={() => setMostrarMensagem(false)} sx={{ width: "100%" }}>
+          <Alert severity={tipoMensagem} variant="filled" onClose={() => setMostrarMensagem(false)} sx={{ width: "100%" }}>
             {mensagem}
           </Alert>
         </Snackbar>
@@ -1387,9 +1653,17 @@ const handleSalvar = async () => {
 
           <Grid container spacing={2}>
             <Grid item xs={12} sm={6}>
+              {/* <FormControlLabel
+                control={<Switch checked={!!form.ifoodStatus} onChange={handleChange} name="ifoodStatus" />}
+                label="Integração ativa"
+              /> */}
               <TextField label="Nome do restaurante" name="nome" fullWidth value={form.nome} onChange={handleChange} />
             </Grid>
             <Grid item xs={12} sm={6}>
+              {/* <FormControlLabel
+                control={<Switch checked={!!form.ifoodStatus} onChange={handleChange} name="ifoodStatus" />}
+                label="Integração ativa"
+              /> */}
               <TextField label="Telefone" name="telefone" fullWidth value={form.telefone} onChange={handleChange} />
             </Grid>
 
@@ -1533,6 +1807,19 @@ const handleSalvar = async () => {
       value={form.maxPedidosPorEntregador ?? ""}
       onChange={handleChange}
       inputProps={{ min: 1 }}
+    />
+  </Grid>
+  <Grid item xs={12} sm={4} md={3}>
+    <TextField
+      label="Auto-cancelar vitrine (min)"
+      name="tempoAutoCancelamentoVitrineMin"
+      type="number"
+      size="small"
+      fullWidth
+      value={form.tempoAutoCancelamentoVitrineMin ?? 6}
+      onChange={handleChange}
+      inputProps={{ min: 1, max: 6 }}
+      helperText="Limite maximo: 6 minutos em Recebidos."
     />
   </Grid>
 </Grid>
@@ -1736,36 +2023,165 @@ const handleSalvar = async () => {
             </Grid>
           </Grid>
 
-          <Typography variant="subtitle2" sx={{ mt: 3 }}>
-            iFood
-          </Typography>
-          <FormControlLabel
-            control={<Switch checked={form.ifoodStatus} onChange={handleChange} name="ifoodStatus" />}
-            label="Ativo"
-          />
-          <Grid container spacing={2}>
-            <Grid item xs={12} sm={6}>
-              <TextField
-                label="Identificador"
-                name="ifoodIdentificador"
-                fullWidth
-                value={form.ifoodIdentificador}
-                onChange={handleChange}
-              />
+          <Divider sx={{ my: 3 }} />
+          <Paper
+            variant="outlined"
+            sx={{
+              p: { xs: 2, md: 2.4 },
+              borderRadius: 4,
+              borderColor: ifoodConectado ? "rgba(22,163,74,.22)" : "rgba(248,113,113,.22)",
+              background: ifoodConectado
+                ? "linear-gradient(135deg,rgba(240,253,244,.95),rgba(255,255,255,.98))"
+                : "linear-gradient(135deg,rgba(255,247,237,.95),rgba(255,255,255,.98))",
+            }}
+          >
+            <Stack direction={{ xs: "column", md: "row" }} spacing={2} justifyContent="space-between" alignItems={{ md: "flex-start" }}>
+              <Stack direction="row" spacing={1.2} alignItems="flex-start">
+                <Box sx={{ width: 44, height: 44, borderRadius: 2.5, display: "grid", placeItems: "center", color: "#ea580c", bgcolor: "rgba(249,115,22,.1)" }}>
+                  <DeliveryDiningRoundedIcon />
+                </Box>
+                <Box>
+                  <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">
+                    <Typography variant="h6" sx={{ fontWeight: 950 }}>iFood</Typography>
+                    <Chip
+                      size="small"
+                      label={ifoodConectado ? "Conectado" : "Aguardando vínculo"}
+                      color={ifoodConectado ? "success" : "warning"}
+                      sx={{ fontWeight: 900 }}
+                    />
+                    {!ifoodEnvOk && <Chip size="small" color="error" variant="outlined" label="Credenciais pendentes no .env" sx={{ fontWeight: 850 }} />}
+                  </Stack>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.4, maxWidth: 760 }}>
+                    Vincule a conta do restaurante e receba pedidos iFood pelo MOVYO via webhook em tempo real.
+                  </Typography>
+                </Box>
+              </Stack>
+
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <Button variant="outlined" size="small" onClick={refreshStatusIfood} disabled={loadingIfood}>
+                  Atualizar status
+                </Button>
+                {ifoodConectado && (
+                  <Button variant="outlined" color="error" size="small" onClick={desconectarIfood} disabled={loadingIfood}>
+                    Desconectar
+                  </Button>
+                )}
+              </Stack>
+            </Stack>
+
+            <Grid container spacing={2} sx={{ mt: 1 }}>
+              <Grid item xs={12} md={5}>
+                <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 3, bgcolor: "rgba(255,255,255,.74)" }}>
+                  <Typography sx={{ fontWeight: 900, fontSize: 13 }}>Webhook da aplicação</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Cadastre esta URL no Developer Portal do iFood.
+                  </Typography>
+                  <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                    <TextField size="small" fullWidth value={ifoodWebhookUrl} InputProps={{ readOnly: true }} />
+                    <Tooltip title="Copiar URL">
+                      <IconButton onClick={() => copiarTexto(ifoodWebhookUrl, "Webhook iFood")} color="primary">
+                        <ContentCopyRoundedIcon />
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
+                  <Alert severity="info" sx={{ mt: 1.2, borderRadius: 2.5 }}>
+                    O webhook precisa ser HTTPS público. Em produção, use algo como <strong>https://api.movyo.delivery/api/ifood/webhook</strong>.
+                  </Alert>
+                </Paper>
+              </Grid>
+              <Grid item xs={12} md={7}>
+                <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 3, bgcolor: "rgba(255,255,255,.74)" }}>
+                  <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ sm: "center" }} gap={1}>
+                    <Box>
+                      <Typography sx={{ fontWeight: 900, fontSize: 13 }}>
+                        {ifoodConectado ? "Loja vinculada" : "Vincular loja iFood"}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Use o código temporário para autorizar o MOVYO no Portal do Parceiro.
+                      </Typography>
+                    </Box>
+                    <Button
+                      variant={ifoodConectado ? "outlined" : "contained"}
+                      onClick={gerarCodigoIfood}
+                      disabled={loadingIfood}
+                      startIcon={loadingIfood ? <CircularProgress size={16} /> : <IntegrationInstructionsIcon />}
+                    >
+                      Gerar código
+                    </Button>
+                  </Stack>
+                  {ifoodStatus?.userCode && (
+                    <Alert
+                      severity={ifoodCodeExpired ? "warning" : "success"}
+                      sx={{ mt: 1.4, borderRadius: 2.5 }}
+                      action={
+                        <Stack direction="row" spacing={0.5}>
+                          <Button color="inherit" size="small" onClick={() => copiarTexto(ifoodStatus.userCode, "Código iFood")}>Copiar</Button>
+                          {ifoodStatus.verificationUrlComplete && (
+                            <Button color="inherit" size="small" endIcon={<OpenInNewRoundedIcon />} onClick={() => abrirLinkExterno(ifoodStatus.verificationUrlComplete)}>
+                              Abrir
+                            </Button>
+                          )}
+                        </Stack>
+                      }
+                    >
+                      Código: <strong>{ifoodStatus.userCode}</strong>
+                      {ifoodStatus.codeExpiresAt && <> · expira em {new Date(ifoodStatus.codeExpiresAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</>}
+                    </Alert>
+                  )}
+
+                  <Grid container spacing={1.2} sx={{ mt: 1.2 }}>
+                    <Grid item xs={12} md={7}>
+                      <TextField
+                        label="Código de autorização do Portal iFood"
+                        fullWidth
+                        size="small"
+                        value={ifoodAuthorizationCode}
+                        onChange={(e) => setIfoodAuthorizationCode(e.target.value)}
+                        helperText="Depois de autorizar no portal, cole aqui o authorizationCode."
+                      />
+                    </Grid>
+                    <Grid item xs={12} md={5}>
+                      <TextField
+                        label="Merchant ID (opcional)"
+                        fullWidth
+                        size="small"
+                        value={ifoodMerchantId}
+                        onChange={(e) => setIfoodMerchantId(e.target.value)}
+                        helperText="Use se o token não trouxer o ID da loja."
+                      />
+                    </Grid>
+                  </Grid>
+
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.2 }}>
+                    <Button variant="contained" onClick={confirmarVinculoIfood} disabled={loadingIfood || !ifoodAuthorizationCode.trim()}>
+                      Confirmar vínculo
+                    </Button>
+                    <Button variant="outlined" onClick={criarPedidoTesteIfood} disabled={loadingIfood}>
+                      Gerar pedido teste
+                    </Button>
+                    {ifoodStatus?.merchantId && <Chip label={`Merchant: ${ifoodStatus.merchantId}`} variant="outlined" />}
+                    {ifoodStatus?.tokenExpiraEm && <Chip label={`Token até ${new Date(ifoodStatus.tokenExpiraEm).toLocaleString("pt-BR")}`} variant="outlined" />}
+                  </Stack>
+
+                  {ifoodStatus?.lastError && (
+                    <Alert severity="warning" sx={{ mt: 1.2, borderRadius: 2.5 }}>
+                      Último aviso iFood: {ifoodStatus.lastError}
+                    </Alert>
+                  )}
+                </Paper>
+              </Grid>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }} sx={{ mt: 1.6 }}>
               <FormControlLabel
-                control={
-                  <Switch checked={form.ifoodPrecisaConfirmacao} onChange={handleChange} name="ifoodPrecisaConfirmacao" />
-                }
-                label="Precisa de confirmação"
+                control={<Switch checked={!!form.ifoodStatus} onChange={handleChange} name="ifoodStatus" />}
+                label="Integração ativa"
               />
-              <FormControlLabel
-                control={<Switch checked={form.ifoodIgnorarPronto} onChange={handleChange} name="ifoodIgnorarPronto" />}
-                label="Ignorar status 'Pronto' do iFood"
-              />
-            </Grid>
-          </Grid>
+              {ifoodStatus?.ultimoPollingEm && <Chip color="success" variant="outlined" label={`Eventos sincronizados às ${new Date(ifoodStatus.ultimoPollingEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`} />}
+            </Stack>
+            <Alert severity="info" sx={{ mt: 1.2, borderRadius: 2.5 }}>
+              O aceite permanece manual para a equipe conferir o pedido. Os status “pronto”, despacho e entrega são sincronizados conforme o tipo de logística informado pelo iFood.
+            </Alert>
+          </Paper>
 
           {/* Mercado Pago (Split) */}
           <Divider sx={{ my: 3 }} />
@@ -1858,6 +2274,65 @@ const handleSalvar = async () => {
 
         {/* ABA 4 – IMPRESSÃO */}
         <TabPanel value={abaAtual} index={4}>
+          <PrintSettingsExperience
+            operation={printOperation}
+            setOperation={setPrintOperation}
+            serviceOnline={servicoOnline}
+            serviceMessage={servicoMsg}
+            printers={impressoras}
+            devices={{
+              cliente: {
+                printerName: impressoraSelecionada,
+                setPrinterName: setImpressoraSelecionada,
+                layout: layoutSelecionado,
+                setLayout: setLayoutSelecionado,
+                copies: viasPrint,
+                setCopies: setViasPrint,
+              },
+              cozinha: {
+                printerName: cozinhaImpressoraSelecionada || impressoraSelecionada,
+                setPrinterName: setCozinhaImpressoraSelecionada,
+                layout: cozinhaLayoutSelecionado,
+                setLayout: setCozinhaLayoutSelecionado,
+                copies: cozinhaViasPrint,
+                setCopies: setCozinhaViasPrint,
+              },
+              financeiro: {
+                printerName: printOperation.routes.financeiro.printerName || impressoraSelecionada,
+                setPrinterName: (value) =>
+                  setPrintOperation((current) =>
+                    normalizePrintOperation({
+                      ...current,
+                      routes: {
+                        ...current.routes,
+                        financeiro: { ...current.routes.financeiro, printerName: value },
+                      },
+                    })
+                  ),
+                layout: printOperation.routes.financeiro.layout,
+                copies: printOperation.routes.financeiro.copies,
+              },
+            }}
+            advanced={{
+              brand: modeloPrintSelecionada || "Generica ESC/POS",
+              setBrand: setModeloPrintSelecionada,
+              columns: colunasPrint,
+              setColumns: setColunasPrint,
+              cutMode: cutModePrint,
+              setCutMode: setCutModePrint,
+              feedLines: feedLinesPrint,
+              setFeedLines: setFeedLinesPrint,
+              encoding: encodingPrint,
+              setEncoding: setEncodingPrint,
+            }}
+            onSave={savePrintOperation}
+            onTest={testPrintDestination}
+            onRestartService={restartPrintService}
+            onRepairService={repairPrintService}
+            saving={savingPrintOperation}
+          />
+          {false && (
+          <>
           <Divider sx={{ my: 2 }} />
           <Typography variant="h6" gutterBottom>
             Impressão
@@ -2136,6 +2611,8 @@ const handleSalvar = async () => {
               </Typography>
             </Stack>
           </Paper>
+          </>
+          )}
         </TabPanel>
 
         {/* ABA 5 – MENSAGENS */}

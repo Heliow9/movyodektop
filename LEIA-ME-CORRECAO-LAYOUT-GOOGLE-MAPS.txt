@@ -1,0 +1,22 @@
+Correção da tela Motoristas - Google Maps
+
+Arquivos alterados:
+- src/pages/Motoristas.jsx
+- Motoristas.jsx
+- src/utils/googleMapsLoader.js
+
+Correção aplicada:
+- Troca do layout principal da tela Motoristas para CSS Grid explícito.
+- Evita que o mapa colapse/suma em versões novas do MUI/Grid.
+- Mantém Google Maps e painel Operação ao vivo lado a lado.
+- Mantém loader corrigido retornando window.google corretamente.
+
+Após substituir:
+npm install
+npm run build
+npm run dist
+
+Se estiver testando em desenvolvimento:
+npm run dev
+
+Feche e abra o Electron novamente para limpar cache da janela.

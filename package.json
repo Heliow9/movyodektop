@@ -1,6 +1,6 @@
 {
   "name": "movyo-desktop",
-  "version": "2.2.2",
+  "version": "2.2.26",
   "description": "Movyo Food — Sistema desktop para gestão de pedidos, entregas e operações do restaurante.",
   "author": "Movyo Tecnologia",
   "main": "main.js",
@@ -106,7 +106,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
-    "electron": "^36.4.0",
+    "electron": "^36.9.5",
     "electron-builder": "^26.0.12",
     "electron-rebuild": "^3.2.9",
     "eslint": "^8.57.1",

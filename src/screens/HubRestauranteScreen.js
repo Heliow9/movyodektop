@@ -28,7 +28,7 @@ import { getAuthBlockInfoFromError, getRestauranteAccessBlockInfo } from "../uti
 import { connectSocket, getSocket, onSocketState } from "../socket/socket";
 import { alertNovoPedido, requestNotificationPermission } from "../utils/pwaNotifications";
 
-const TIPO_CATEGORIA = { SIMPLES: "simples", PIZZA: "pizza", PIZZA_DUAS: "pizza_duas" };
+const TIPO_CATEGORIA = { SIMPLES: "simples", PIZZA: "pizza" };
 const MOCK_IMAGE = "https://cdn.pixabay.com/photo/2017/12/09/08/18/pizza-3007395_960_720.jpg";
 const moeda = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const onlyNumber = (v) => String(v || "").replace(/[^0-9.,-]/g, "").replace(",", ".");
@@ -132,6 +132,7 @@ const formatDateBR = (date) => {
 };
 
 const getLicenseInfo = (restaurante = {}) => {
+  const billing = restaurante?.assinaturaCobranca || restaurante?.billing || null;
   const values = LICENSE_DATE_FIELDS.map((field) => parseLicenseDate(restaurante?.[field])).filter(Boolean);
   const vencimento = values.length ? values.sort((a, b) => a.getTime() - b.getTime())[0] : null;
 
@@ -143,6 +144,7 @@ const getLicenseInfo = (restaurante = {}) => {
       subtitle: "Não encontrei a data de vencimento no cadastro.",
       tone: "neutral",
       icon: "shield-checkmark-outline",
+      billing,
     };
   }
 
@@ -159,6 +161,7 @@ const getLicenseInfo = (restaurante = {}) => {
       subtitle: `Venceu em ${formatDateBR(vencimento)}. Regularize para continuar usando o Movyo.`,
       tone: "danger",
       icon: "alert-circle-outline",
+      billing,
     };
   }
 
@@ -170,6 +173,7 @@ const getLicenseInfo = (restaurante = {}) => {
       subtitle: "A licença expira hoje. Regularize para evitar bloqueio do acesso.",
       tone: "warning",
       icon: "time-outline",
+      billing,
     };
   }
 
@@ -181,9 +185,10 @@ const getLicenseInfo = (restaurante = {}) => {
     subtitle: `Licença válida até ${formatDateBR(vencimento)}.${warning ? " Renove em breve para evitar interrupção." : " Tudo certo por aqui."}`,
     tone: warning ? "warning" : "success",
     icon: warning ? "timer-outline" : "checkmark-circle-outline",
+    billing,
   };
 };
-const emptyProduto = () => ({ nome: "", descricao: "", precoBase: "", imagem: "", categoria: "", sabores: [], bordas: [], adicionais: [], complementos: [], extras: {}, receita: "", destaque: false, ativoVitrine: true, imprimir: true });
+const emptyProduto = () => ({ nome: "", descricao: "", precoBase: "", imagem: "", categoria: "", tipoItem: "comum", maxSabores: 1, calculoPrecoPor: "maior", pizzaMultisabor: false, sabores: [], bordas: [], adicionais: [], complementos: [], extras: {}, receita: "", destaque: false, ativoVitrine: true, imprimir: true });
 const emptyCategoria = () => ({ nome: "", tipoCategoria: TIPO_CATEGORIA.SIMPLES, permiteSabores: false, permiteBordas: false, permiteAdicionais: false, tiposExtras: [], pizzaMultisabor: false, calculoPrecoPor: "maior", ativa: true });
 const emptyTipoExtra = () => ({ nome: "", obrigatorio: false, tipoSelecion: "unico", minimoSelecionados: "0", maximoSelecionados: "1", itens: [] });
 const emptyItemPreco = () => ({ nome: "", preco: "" });
@@ -326,6 +331,7 @@ export default function HubRestauranteScreen({ onLogout }) {
   const [operadorForm, setOperadorForm] = useState(emptyOperador());
   const [operadorEditandoId, setOperadorEditandoId] = useState(null);
   const [caixaForm, setCaixaForm] = useState({ operadorId: "", pin: "", saldoInicial: "0", saldoFinalInformado: "0", observacao: "" });
+  const [movimentoCaixaForm, setMovimentoCaixaForm] = useState({ tipo: "sangria", valor: "", descricao: "" });
   const [mpLoading, setMpLoading] = useState(false);
   const [botLoading, setBotLoading] = useState(false);
   const [botQr, setBotQr] = useState("");
@@ -645,11 +651,11 @@ export default function HubRestauranteScreen({ onLogout }) {
   const setCategoriaTipo = (tipoCategoria) => setCategoriaForm((prev) => ({
     ...prev,
     tipoCategoria,
-    pizzaMultisabor: tipoCategoria === TIPO_CATEGORIA.PIZZA_DUAS,
+    pizzaMultisabor: false,
     permiteSabores: tipoCategoria !== TIPO_CATEGORIA.SIMPLES,
     permiteBordas: tipoCategoria === TIPO_CATEGORIA.SIMPLES ? false : prev.permiteBordas,
     permiteAdicionais: tipoCategoria === TIPO_CATEGORIA.SIMPLES ? false : prev.permiteAdicionais,
-    calculoPrecoPor: tipoCategoria === TIPO_CATEGORIA.PIZZA_DUAS ? prev.calculoPrecoPor || "maior" : "maior",
+    calculoPrecoPor: "maior",
   }));
 
   const normalizarTipoExtra = (t) => ({
@@ -679,7 +685,15 @@ export default function HubRestauranteScreen({ onLogout }) {
   const removerTipoExtraCategoria = (index) => setCategoriaForm((prev) => ({ ...prev, tiposExtras: (prev.tiposExtras || []).filter((_, i) => i !== index) }));
   const iniciarEdicaoCategoria = (cat) => {
     setCategoriaEditandoId(getId(cat));
-    setCategoriaForm({ ...emptyCategoria(), ...cat, ativa: cat.ativa !== false, tipoCategoria: cat.tipoCategoria || (cat.pizzaMultisabor ? TIPO_CATEGORIA.PIZZA_DUAS : cat.permiteSabores ? TIPO_CATEGORIA.PIZZA : TIPO_CATEGORIA.SIMPLES), tiposExtras: Array.isArray(cat.tiposExtras) ? cat.tiposExtras : [] });
+    setCategoriaForm({
+      ...emptyCategoria(),
+      ...cat,
+      ativa: cat.ativa !== false,
+      tipoCategoria: cat.tipoCategoria === TIPO_CATEGORIA.SIMPLES ? TIPO_CATEGORIA.SIMPLES : (cat.permiteSabores || cat.pizzaMultisabor || cat.tipoCategoria === "pizza" ? TIPO_CATEGORIA.PIZZA : TIPO_CATEGORIA.SIMPLES),
+      pizzaMultisabor: false,
+      calculoPrecoPor: "maior",
+      tiposExtras: Array.isArray(cat.tiposExtras) ? cat.tiposExtras : []
+    });
     setTab("categorias");
   };
   const limparCategoria = () => { setCategoriaForm(emptyCategoria()); setCategoriaEditandoId(null); setTipoExtraForm(emptyTipoExtra()); setTipoExtraItem(emptyItemPreco()); };
@@ -687,7 +701,7 @@ export default function HubRestauranteScreen({ onLogout }) {
   const salvarCategoria = async () => {
     if (!categoriaForm.nome.trim()) return Alert.alert("Ops", "Informe o nome da categoria.");
     await runAction(categoriaEditandoId ? "Salvando categoria..." : "Criando categoria...", async () => {
-      const payload = { ...categoriaForm, nome: categoriaForm.nome.trim(), restaurante: restauranteId, tiposExtras: (categoriaForm.tiposExtras || []).map(normalizarTipoExtra) };
+      const payload = { ...categoriaForm, nome: categoriaForm.nome.trim(), restaurante: restauranteId, pizzaMultisabor: false, calculoPrecoPor: "maior", tiposExtras: (categoriaForm.tiposExtras || []).map(normalizarTipoExtra) };
       if (categoriaEditandoId) await api.put(`/api/categorias/${categoriaEditandoId}`, payload); else await api.post("/api/categorias", payload);
       limparCategoria();
       await load({ silent: true });
@@ -716,7 +730,7 @@ export default function HubRestauranteScreen({ onLogout }) {
   const removerExtraProduto = (tipo, index) => setProdutoForm((prev) => ({ ...prev, extras: { ...(prev.extras || {}), [tipo]: (prev.extras?.[tipo] || []).filter((_, i) => i !== index) } }));
   const iniciarEdicaoProduto = (p) => {
     setProdutoEditandoId(getId(p));
-    setProdutoForm({ ...emptyProduto(), ...p, categoria: getId(p.categoria) || p.categoria || "", precoBase: String(p.precoBase ?? p.preco ?? ""), sabores: p.sabores || [], bordas: p.bordas || [], adicionais: p.adicionais || [], complementos: p.complementos || [], extras: p.extras || {}, ativoVitrine: p.ativoVitrine !== false, imprimir: p.imprimir !== false && p.imprimeNaCozinha !== false });
+    setProdutoForm({ ...emptyProduto(), ...p, categoria: getId(p.categoria) || p.categoria || "", tipoItem: p.tipoItem || p.tipo || "comum", maxSabores: Number(p.maxSabores || 1), calculoPrecoPor: p.calculoPrecoPor || "maior", pizzaMultisabor: !!p.pizzaMultisabor || Number(p.maxSabores || 1) > 1, precoBase: String(p.precoBase ?? p.preco ?? ""), sabores: p.sabores || [], bordas: p.bordas || [], adicionais: p.adicionais || [], complementos: p.complementos || [], extras: p.extras || {}, ativoVitrine: p.ativoVitrine !== false, imprimir: p.imprimir !== false && p.imprimeNaCozinha !== false });
     setTab("produtos");
   };
   const limparProduto = () => { setProdutoForm(emptyProduto()); setProdutoEditandoId(null); setTempInputs({ sabores: emptyItemPreco(), bordas: emptyItemPreco(), adicionais: emptyItemPreco(), complementos: emptyItemPreco(), extras: {} }); };
@@ -727,7 +741,9 @@ export default function HubRestauranteScreen({ onLogout }) {
     const preco = Number(onlyNumber(produtoForm.precoBase) || 0);
     if (!preco) return Alert.alert("Ops", "Informe o preço base.");
     await runAction(produtoEditandoId ? "Salvando produto..." : "Criando produto...", async () => {
-      const payload = { ...produtoForm, restaurante: restauranteId, nome: produtoForm.nome.trim(), imagem: produtoForm.imagem || MOCK_IMAGE, precoBase: preco, preco, ativo: true, disponivel: true, ativoVitrine: produtoForm.ativoVitrine !== false, imprimir: !!produtoForm.imprimir, imprimeNaCozinha: !!produtoForm.imprimir, categoria: produtoForm.categoria };
+      const tipoItem = produtoForm.tipoItem === "pizza" ? "pizza" : "comum";
+      const maxSabores = tipoItem === "pizza" ? Math.max(1, Math.min(12, Number(produtoForm.maxSabores || 1))) : 1;
+      const payload = { ...produtoForm, restaurante: restauranteId, nome: produtoForm.nome.trim(), imagem: produtoForm.imagem || MOCK_IMAGE, precoBase: preco, preco, tipoItem, tipo: tipoItem, maxSabores, pizzaMultisabor: tipoItem === "pizza" && maxSabores > 1, calculoPrecoPor: tipoItem === "pizza" && maxSabores > 1 ? produtoForm.calculoPrecoPor || "maior" : "maior", ativo: true, disponivel: true, ativoVitrine: produtoForm.ativoVitrine !== false, imprimir: !!produtoForm.imprimir, imprimeNaCozinha: !!produtoForm.imprimir, categoria: produtoForm.categoria };
       if (produtoEditandoId) await api.put(`/api/produtos/${produtoEditandoId}`, payload); else await api.post("/api/produtos", payload);
       limparProduto();
       await load({ silent: true });
@@ -824,21 +840,44 @@ export default function HubRestauranteScreen({ onLogout }) {
     }).catch((e) => Alert.alert("Erro", e?.response?.data?.message || e?.response?.data?.mensagem || e.message));
   };
 
+  const registrarMovimentoCaixa = async () => {
+    if (caixa?.status !== "aberto") return Alert.alert("Caixa fechado", "Abra o caixa antes de registrar sangria ou suprimento.");
+    const valor = Number(onlyNumber(movimentoCaixaForm.valor));
+    if (!Number.isFinite(valor) || valor <= 0) return Alert.alert("Valor inválido", "Informe um valor maior que zero.");
+    await runAction("Registrando movimento...", async () => {
+      await api.post(`/api/caixa/${restauranteId}/movimento`, {
+        tipo: movimentoCaixaForm.tipo,
+        valor,
+        descricao: movimentoCaixaForm.descricao,
+      });
+      setMovimentoCaixaForm({ tipo: "sangria", valor: "", descricao: "" });
+      await load({ silent: true });
+    }).catch((e) => Alert.alert("Erro", e?.response?.data?.message || e?.response?.data?.mensagem || e.message));
+  };
+
   const deletarMesa = (mesa) => Alert.alert("Excluir mesa", `Deseja excluir a mesa ${mesa.numero || mesa.mesaNumero || "selecionada"}?`, [
     { text: "Cancelar", style: "cancel" },
     { text: "Excluir", style: "destructive", onPress: async () => runAction("Excluindo mesa...", async () => { await api.delete(`/api/mesas/${getId(mesa)}`); setMesas((prev) => prev.filter((m) => getId(m) !== getId(mesa))); }).catch((e) => Alert.alert("Erro", e?.response?.data?.message || e?.response?.data?.mensagem || e.message)) },
   ]);
 
   const atualizarStatusPedidoHub = async (pedido, novoStatus) => {
+    if (novoStatus === "cancelado") {
+      return Alert.alert("Cancelar pedido", "Cancelar este pedido e executar estorno quando aplicavel?", [
+        { text: "Voltar", style: "cancel" },
+        { text: "Cancelar pedido", style: "destructive", onPress: () => atualizarStatusPedidoHub(pedido, "cancelado_confirmado") },
+      ]);
+    }
     const pedidoId = getId(pedido);
     if (!pedidoId) return;
+    const statusFinal = novoStatus === "cancelado_confirmado" ? "cancelado" : novoStatus;
     const labels = {
       em_producao: "Aceitando pedido...",
       pronto: "Marcando como pronto...",
       entregue: "Finalizando pedido...",
+      cancelado: "Cancelando pedido e processando estorno...",
     };
-    await runAction(labels[novoStatus] || "Atualizando pedido...", async () => {
-      await api.put(`/api/pedidos/status/${pedidoId}`, { status: novoStatus, restauranteId });
+    await runAction(labels[statusFinal] || "Atualizando pedido...", async () => {
+      await api.put(`/api/pedidos/status/${pedidoId}`, { status: statusFinal, restauranteId });
       await load({ silent: true });
     }).catch((e) => Alert.alert("Erro", e?.response?.data?.message || e?.response?.data?.mensagem || e?.response?.data?.erro || e.message));
   };
@@ -1153,6 +1192,15 @@ export default function HubRestauranteScreen({ onLogout }) {
                 {fechamentoExigePin ? <Field label="PIN do operador" value={caixaForm.pin} onChangeText={(v) => setCaixaForm({ ...caixaForm, pin: v.replace(/\D/g, "").slice(0, 8) })} keyboardType="number-pad" secureTextEntry /> : null}
                 <Field label="Saldo final informado" value={caixaForm.saldoFinalInformado} onChangeText={(v) => setCaixaForm({ ...caixaForm, saldoFinalInformado: v })} keyboardType="decimal-pad" />
                 <Field label="Observação" value={caixaForm.observacao} onChangeText={(v) => setCaixaForm({ ...caixaForm, observacao: v })} multiline />
+                <View style={styles.sectionDivider} />
+                <Text style={styles.label}>Sangria / Suprimento</Text>
+                <View style={styles.chipRow}>
+                  <OptionChip label="Sangria" icon="arrow-up-circle-outline" active={movimentoCaixaForm.tipo === "sangria"} onPress={() => setMovimentoCaixaForm({ ...movimentoCaixaForm, tipo: "sangria" })} />
+                  <OptionChip label="Suprimento" icon="arrow-down-circle-outline" active={movimentoCaixaForm.tipo === "suprimento"} onPress={() => setMovimentoCaixaForm({ ...movimentoCaixaForm, tipo: "suprimento" })} />
+                </View>
+                <Field label="Valor do movimento" value={movimentoCaixaForm.valor} onChangeText={(v) => setMovimentoCaixaForm({ ...movimentoCaixaForm, valor: v })} keyboardType="decimal-pad" />
+                <Field label="Motivo" value={movimentoCaixaForm.descricao} onChangeText={(v) => setMovimentoCaixaForm({ ...movimentoCaixaForm, descricao: v })} multiline />
+                <Button title="Registrar movimento" icon="swap-vertical-outline" onPress={registrarMovimentoCaixa} disabled={!!actionLabel} />
                 <Button title="Fechar caixa" variant="danger" icon="lock-closed-outline" onPress={fecharCaixa} />
               </> : <>
                 <Pill danger>Caixa fechado</Pill>
@@ -1309,9 +1357,13 @@ function OrdersHubView({ title, subtitle, pedidos = [], onStatusChange, aReceber
         const customer = pedido?.cliente?.nome || pedido.nomeCliente || pedido.clienteNome || "Cliente";
         const origem = pedido.origem || pedido.tipo || pedido.canal || "restaurante";
         const nextActions = [];
-        if (["", "novo", "pendente", "recebido", "pago", "aguardando", "aguardando_confirmacao"].includes(status)) nextActions.push(["Aceitar", "em_producao", "checkmark-circle-outline"]);
+        if (["", "novo", "pendente", "recebido", "pago", "aguardando", "aguardando_confirmacao"].includes(status)) {
+          nextActions.push(["Aceitar", "em_producao", "checkmark-circle-outline"]);
+          nextActions.push(["Cancelar", "cancelado", "ban-outline"]);
+        }
         if (["em_producao", "em produção"].includes(status)) nextActions.push(["Pronto", "pronto", "checkmark-done-outline"]);
         if (["pronto", "em_entrega"].includes(status)) nextActions.push(["Entregue", "entregue", "flag-outline"]);
+        if (!["cancelado", "cancelada", "canceled", "cancelled"].includes(status) && !nextActions.some(([, nextStatus]) => nextStatus === "cancelado")) nextActions.push(["Cancelar", "cancelado", "ban-outline"]);
         return (
           <View key={getId(pedido) || getPedidoCodigoHub(pedido)} style={styles.orderCard}>
             <View style={styles.orderTop}>
@@ -1512,6 +1564,11 @@ function Metric({ label, value, icon, tone = "pink" }) {
 }
 
 function LicenseStatusCard({ info }) {
+  const [billing, setBilling] = useState(info?.billing || null);
+  const [pixLoading, setPixLoading] = useState(false);
+  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
+  useEffect(() => { setBilling(info?.billing || null); setPaymentConfirmed(false); }, [info?.billing]);
+
   const palette = {
     success: { bg: "#ecfdf5", border: "#bbf7d0", iconBg: "#dcfce7", icon: "#16a34a", title: "#166534", chipBg: "#bbf7d0", chipText: "#166534" },
     warning: { bg: "#fffbeb", border: "#fde68a", iconBg: "#fef3c7", icon: "#f59e0b", title: "#92400e", chipBg: "#fde68a", chipText: "#92400e" },
@@ -1519,13 +1576,59 @@ function LicenseStatusCard({ info }) {
     neutral: { bg: "#f8fafc", border: "#e2e8f0", iconBg: "#f1f5f9", icon: "#64748b", title: "#334155", chipBg: "#e2e8f0", chipText: "#334155" },
   };
   const p = palette[info?.tone] || palette.neutral;
-  const chipText = info?.hasDate
+  const descontoPct = Number(billing?.descontoPercentual || 0);
+  const mostrarPix = !!billing?.mostrarPix;
+  const cobranca = billing?.cobranca || null;
+  const pixCode = cobranca?.qrCode || cobranca?.pixCopiaECola || "";
+  const confirmed = paymentConfirmed || !!billing?.pagamentoConfirmado;
+  const chipText = confirmed
+    ? "Pago"
+    : info?.hasDate
     ? info.daysLeft < 0
       ? "Vencida"
       : info.daysLeft === 0
         ? "Vence hoje"
         : `${info.daysLeft} ${info.daysLeft === 1 ? "dia" : "dias"}`
     : "Sem data";
+
+  const gerarPix = async () => {
+    try {
+      setPixLoading(true);
+      const res = await api.post("/api/restaurantes/cobranca/pix");
+      setBilling(res?.data?.resumo || billing);
+      Alert.alert("Pix gerado", "O Pix da mensalidade foi gerado. A liberacao e automatica apos a confirmacao do pagamento.");
+    } catch (err) {
+      Alert.alert("Pix indisponivel", err?.response?.data?.mensagem || err?.message || "Nao foi possivel gerar o Pix agora.");
+    } finally {
+      setPixLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if ((!pixCode && !cobranca?.paymentId) || confirmed) return undefined;
+    let cancelled = false;
+    const consultarStatus = async () => {
+      try {
+        const res = await api.get("/api/restaurantes/cobranca/resumo");
+        if (cancelled) return;
+        const next = res?.data || null;
+        if (next) setBilling(next);
+        const aprovado = !!next?.pagamentoConfirmado || (Number(next?.diasParaVencer) > 3 && !next?.mostrarPix && !next?.cobranca);
+        if (aprovado) {
+          setPaymentConfirmed(true);
+          Alert.alert("Pagamento aprovado", "Mensalidade confirmada. A licenca foi renovada automaticamente.");
+          if (Platform.OS === "web" && typeof window !== "undefined") setTimeout(() => window.location.reload(), 1500);
+        }
+      } catch (_) {}
+    };
+    const firstTimer = setTimeout(consultarStatus, 2500);
+    const interval = setInterval(consultarStatus, 7000);
+    return () => {
+      cancelled = true;
+      clearTimeout(firstTimer);
+      clearInterval(interval);
+    };
+  }, [pixCode, cobranca?.paymentId, confirmed]);
 
   return (
     <View style={[styles.licenseCard, { backgroundColor: p.bg, borderColor: p.border }]}> 
@@ -1536,6 +1639,22 @@ function LicenseStatusCard({ info }) {
         <Text style={[styles.licenseKicker, { color: p.title }]}>LICENÇA MOVYO</Text>
         <Text style={[styles.licenseTitle, { color: p.title }]}>{info?.title || "Status da licença"}</Text>
         <Text style={styles.licenseSubtitle}>{info?.subtitle || "Acompanhe o vencimento da licença do restaurante."}</Text>
+        {billing?.valorPlano > 0 ? (
+          <View style={{ marginTop: 10, gap: 4 }}>
+            <Text style={styles.licenseSubtitle}>Plano: {billing.planoNome || billing.planoCodigo} - {moeda(billing.valorPlano)}/mes</Text>
+            {descontoPct > 0 ? <Text style={[styles.licenseTitle, { color: "#16a34a", fontSize: 15 }]}>Desconto especial de {descontoPct}%: economia de {moeda(billing.descontoValor)} neste mes.</Text> : null}
+            <Text style={[styles.licenseSubtitle, { fontWeight: "900" }]}>Total para renovar: {moeda(billing.valorFinal)}</Text>
+            {mostrarPix ? (
+              <Pressable onPress={gerarPix} disabled={pixLoading} style={({ pressed }) => [{ marginTop: 8, alignSelf: "flex-start", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: "#ff3b8a", opacity: pressed || pixLoading ? 0.72 : 1, flexDirection: "row", alignItems: "center", gap: 8 }]}>
+                {pixLoading ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="qr-code-outline" size={17} color="#fff" />}
+                <Text style={{ color: "#fff", fontWeight: "900" }}>{cobranca?.qrCode ? "Pix gerado" : "Gerar Pix"}</Text>
+              </Pressable>
+            ) : null}
+            {confirmed ? <Text style={[styles.licenseTitle, { color: "#16a34a", fontSize: 15 }]}>Pagamento recebido. Licenca renovada.</Text> : null}
+            {!!cobranca?.qrCodeBase64 ? <Image source={{ uri: `data:image/png;base64,${cobranca.qrCodeBase64}` }} style={{ width: 180, height: 180, borderRadius: 12, marginTop: 8, backgroundColor: "#fff" }} /> : null}
+            {!!cobranca?.qrCode ? <Text numberOfLines={2} selectable style={[styles.licenseSubtitle, { fontSize: 11 }]}>{cobranca.qrCode}</Text> : null}
+          </View>
+        ) : null}
       </View>
       <View style={[styles.licenseChip, { backgroundColor: p.chipBg }]}> 
         <Text style={[styles.licenseChipText, { color: p.chipText }]}>{chipText}</Text>
@@ -1547,16 +1666,14 @@ function LicenseStatusCard({ info }) {
 function CategoriasView(props) {
   const { categoriaForm, setCategoriaForm, setCategoriaTipo, tipoExtraForm, setTipoExtraForm, tipoExtraItem, setTipoExtraItem, adicionarItemAoTipoExtra, adicionarTipoExtraCategoria, removerTipoExtraCategoria, salvarCategoria, limparCategoria, categoriaEditandoId, categorias, categoriasFiltradas, categoriaBusca, setCategoriaBusca, iniciarEdicaoCategoria, deletarCategoria } = props;
   return <>
-    <Card title={categoriaEditandoId ? "Editar categoria" : "Cadastrar categoria"} icon="albums-outline" subtitle="Configure categorias simples, pizzas, bordas, adicionais e extras." action={(categoriaEditandoId || categoriaForm.nome) ? <MiniButton title="Limpar" icon="close-outline" onPress={limparCategoria} /> : null}>
-      <View style={styles.formHero}><Ionicons name="sparkles-outline" size={20} color="#ff3b8a" /><Text style={styles.formHeroText}>Use categorias para controlar o comportamento do cardápio e liberar opções no produto.</Text></View>
+    <Card title={categoriaEditandoId ? "Editar categoria" : "Cadastrar categoria"} icon="albums-outline" subtitle="Configure categorias simples ou pizza; sabores e cálculo ficam no produto." action={(categoriaEditandoId || categoriaForm.nome) ? <MiniButton title="Limpar" icon="close-outline" onPress={limparCategoria} /> : null}>
+      <View style={styles.formHero}><Ionicons name="sparkles-outline" size={20} color="#ff3b8a" /><Text style={styles.formHeroText}>Use categorias para liberar bordas, adicionais e grupos extras. Quantidade de sabores e cálculo de pizza são definidos no item.</Text></View>
       <Field label="Nome da categoria" value={categoriaForm.nome} onChangeText={(v) => setCategoriaForm({ ...categoriaForm, nome: v })} />
       <Text style={styles.label}>Tipo da categoria</Text>
       <View style={styles.chipRow}>
         <OptionChip icon="fast-food-outline" label="Simples" active={categoriaForm.tipoCategoria === TIPO_CATEGORIA.SIMPLES} onPress={() => setCategoriaTipo(TIPO_CATEGORIA.SIMPLES)} />
         <OptionChip icon="pizza-outline" label="Pizza" active={categoriaForm.tipoCategoria === TIPO_CATEGORIA.PIZZA} onPress={() => setCategoriaTipo(TIPO_CATEGORIA.PIZZA)} />
-        <OptionChip icon="git-merge-outline" label="Pizza 2 sabores" active={categoriaForm.tipoCategoria === TIPO_CATEGORIA.PIZZA_DUAS} onPress={() => setCategoriaTipo(TIPO_CATEGORIA.PIZZA_DUAS)} />
       </View>
-      {categoriaForm.tipoCategoria === TIPO_CATEGORIA.PIZZA_DUAS ? <Text style={styles.infoBox}>Pizza 2 sabores: cliente escolhe 2 sabores e o preço pode seguir maior valor ou média.</Text> : null}
       {categoriaForm.tipoCategoria !== TIPO_CATEGORIA.SIMPLES ? <>
         <ToggleLine label="Permite bordas" value={categoriaForm.permiteBordas} onValueChange={(v) => setCategoriaForm({ ...categoriaForm, permiteBordas: v })} />
         <ToggleLine label="Permite adicionais" value={categoriaForm.permiteAdicionais} onValueChange={(v) => setCategoriaForm({ ...categoriaForm, permiteAdicionais: v })} />
@@ -1594,6 +1711,12 @@ function ProdutosView(props) {
       <Text style={styles.label}>Categoria</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>{categorias.map((cat) => <OptionChip key={getId(cat)} label={cat.nome} active={produtoForm.categoria === getId(cat)} onPress={() => setProdutoForm({ ...produtoForm, categoria: getId(cat) })} />)}</ScrollView>
       {categoriaSelecionada ? <Text style={styles.infoBox}>Categoria selecionada: {categoriaSelecionada.nome}</Text> : <Text style={styles.infoBox}>Escolha a categoria para liberar sabores, bordas, adicionais e extras.</Text>}
+      <Text style={styles.label}>Tipo do item</Text>
+      <View style={styles.chipRow}>
+        <OptionChip label="Item comum" active={(produtoForm.tipoItem || "comum") !== "pizza"} onPress={() => setProdutoForm({ ...produtoForm, tipoItem: "comum", tipo: "comum", maxSabores: 1, pizzaMultisabor: false, calculoPrecoPor: "maior" })} />
+        <OptionChip label="Pizza" active={produtoForm.tipoItem === "pizza"} onPress={() => { const max = Math.max(1, Number(produtoForm.maxSabores || 1)); setProdutoForm({ ...produtoForm, tipoItem: "pizza", tipo: "pizza", maxSabores: max, pizzaMultisabor: max > 1, calculoPrecoPor: produtoForm.calculoPrecoPor || "maior" }); }} />
+      </View>
+      {produtoForm.tipoItem === "pizza" ? <View style={styles.row}><View style={{ flex: 1 }}><Field label="Sabores do item" value={produtoForm.maxSabores} onChangeText={(v) => { const max = Math.max(1, Math.min(12, Number(v || 1))); setProdutoForm({ ...produtoForm, maxSabores: max, pizzaMultisabor: max > 1, calculoPrecoPor: max > 1 ? produtoForm.calculoPrecoPor || "maior" : "maior" }); }} keyboardType="number-pad" /></View>{Number(produtoForm.maxSabores || 1) > 1 ? <><View style={{ width: 10 }} /><View style={{ flex: 1 }}><Text style={styles.label}>Cálculo do preço</Text><View style={styles.chipRow}><OptionChip label="Maior" active={(produtoForm.calculoPrecoPor || "maior") !== "media"} onPress={() => setProdutoForm({ ...produtoForm, calculoPrecoPor: "maior" })} /><OptionChip label="Média" active={produtoForm.calculoPrecoPor === "media"} onPress={() => setProdutoForm({ ...produtoForm, calculoPrecoPor: "media" })} /></View></View></> : null}</View> : null}
       <Field label="Nome do produto" value={produtoForm.nome} onChangeText={(v) => setProdutoForm({ ...produtoForm, nome: v })} />
       <Field label="Descrição" value={produtoForm.descricao} onChangeText={(v) => setProdutoForm({ ...produtoForm, descricao: v })} multiline />
       <View style={styles.row}><View style={{ flex: 1 }}><Field label="Preço base" value={produtoForm.precoBase} onChangeText={(v) => setProdutoForm({ ...produtoForm, precoBase: v })} keyboardType="decimal-pad" /></View><View style={{ width: 10 }} /><View style={{ flex: 1 }}><Field label="Imagem URL" value={produtoForm.imagem} onChangeText={(v) => setProdutoForm({ ...produtoForm, imagem: v })} /></View></View>
@@ -1607,9 +1730,9 @@ function ProdutosView(props) {
       <Button title={produtoEditandoId ? "Salvar alterações" : "Cadastrar produto"} icon="save-outline" onPress={salvarProduto} />
     </Card>
 
-    {categoriaSelecionada?.permiteSabores ? <GrupoProduto title="Sabores" groupKey="sabores" items={produtoForm.sabores} temp={tempInputs.sabores} setTemp={(obj) => setTempInputs({ ...tempInputs, sabores: obj })} onAdd={() => adicionarItemProduto("sabores")} onRemove={(i) => removerItemProduto("sabores", i)} /> : null}
-    {categoriaSelecionada?.permiteBordas ? <GrupoProduto title="Bordas" groupKey="bordas" items={produtoForm.bordas} temp={tempInputs.bordas} setTemp={(obj) => setTempInputs({ ...tempInputs, bordas: obj })} onAdd={() => adicionarItemProduto("bordas")} onRemove={(i) => removerItemProduto("bordas", i)} /> : null}
-    {categoriaSelecionada?.permiteAdicionais ? <GrupoProduto title="Adicionais" groupKey="adicionais" items={produtoForm.adicionais} temp={tempInputs.adicionais} setTemp={(obj) => setTempInputs({ ...tempInputs, adicionais: obj })} onAdd={() => adicionarItemProduto("adicionais")} onRemove={(i) => removerItemProduto("adicionais", i)} /> : null}
+    {(produtoForm.tipoItem === "pizza" || categoriaSelecionada?.permiteSabores) ? <GrupoProduto title="Sabores" groupKey="sabores" items={produtoForm.sabores} temp={tempInputs.sabores} setTemp={(obj) => setTempInputs({ ...tempInputs, sabores: obj })} onAdd={() => adicionarItemProduto("sabores")} onRemove={(i) => removerItemProduto("sabores", i)} /> : null}
+    {(produtoForm.tipoItem === "pizza" || categoriaSelecionada?.permiteBordas) ? <GrupoProduto title="Bordas" groupKey="bordas" items={produtoForm.bordas} temp={tempInputs.bordas} setTemp={(obj) => setTempInputs({ ...tempInputs, bordas: obj })} onAdd={() => adicionarItemProduto("bordas")} onRemove={(i) => removerItemProduto("bordas", i)} /> : null}
+    {(produtoForm.tipoItem === "pizza" || categoriaSelecionada?.permiteAdicionais) ? <GrupoProduto title="Adicionais" groupKey="adicionais" items={produtoForm.adicionais} temp={tempInputs.adicionais} setTemp={(obj) => setTempInputs({ ...tempInputs, adicionais: obj })} onAdd={() => adicionarItemProduto("adicionais")} onRemove={(i) => removerItemProduto("adicionais", i)} /> : null}
     <GrupoProduto title="Complementos" groupKey="complementos" items={produtoForm.complementos} temp={tempInputs.complementos} setTemp={(obj) => setTempInputs({ ...tempInputs, complementos: obj })} onAdd={() => adicionarItemProduto("complementos")} onRemove={(i) => removerItemProduto("complementos", i)} />
     {(categoriaSelecionada?.tiposExtras || []).map((tipo) => <GrupoExtraProduto key={tipo.nome} tipo={tipo} items={produtoForm.extras?.[tipo.nome] || []} temp={tempInputs.extras?.[tipo.nome] || emptyItemPreco()} setTemp={(obj) => setTempInputs({ ...tempInputs, extras: { ...(tempInputs.extras || {}), [tipo.nome]: obj } })} onAdd={() => adicionarExtraProduto(tipo.nome)} onRemove={(i) => removerExtraProduto(tipo.nome, i)} />)}
 
@@ -1635,7 +1758,7 @@ function GrupoExtraProduto({ tipo, items, temp, setTemp, onAdd, onRemove }) {
 }
 
 function CategoryItem({ cat, onEdit, onDelete }) {
-  const tipo = cat.tipoCategoria || (cat.pizzaMultisabor ? "pizza 2 sabores" : cat.permiteSabores ? "pizza" : "simples");
+  const tipo = cat.tipoCategoria === TIPO_CATEGORIA.SIMPLES ? "simples" : (cat.permiteSabores || cat.pizzaMultisabor || cat.tipoCategoria === "pizza" ? "pizza" : "simples");
   return <View style={styles.entityCard}><View style={styles.entityIcon}><Ionicons name={tipo.includes("pizza") ? "pizza-outline" : "albums-outline"} size={20} color="#ff3b8a" /></View><View style={{ flex: 1 }}><Text style={styles.categoryName}>{cat.nome}</Text><Text style={styles.categoryMeta}>{cat.ativa === false ? "Inativa" : "Ativa"} • {tipo} • {(cat.tiposExtras || []).length} grupos extras</Text></View><View style={styles.entityActions}><MiniButton title="Editar" icon="create-outline" onPress={() => onEdit(cat)} /><MiniButton title="Excluir" danger icon="trash-outline" onPress={() => onDelete(cat)} /></View></View>;
 }
 
@@ -1693,6 +1816,7 @@ const styles = StyleSheet.create({
   iconBubble: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#fff1f2", alignItems: "center", justifyContent: "center" },
   cardTitle: { fontSize: 17, fontWeight: "900", color: "#0f172a" },
   cardSubtitle: { fontSize: 11, color: "#64748b", fontWeight: "700", marginTop: 2 },
+  sectionDivider: { height: 1, backgroundColor: "#e2e8f0", marginVertical: 14 },
   formHero: { flexDirection: "row", gap: 9, backgroundColor: "#fff7fb", borderWidth: 1, borderColor: "#ffe4ee", padding: 12, borderRadius: 18, marginBottom: 12 },
   formHeroText: { flex: 1, color: "#475569", fontWeight: "800", fontSize: 12, lineHeight: 17 },
   field: { marginBottom: 10 },

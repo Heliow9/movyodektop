@@ -3,7 +3,7 @@
  *
  * Regras importantes:
  * - aceita Date, epoch em segundos/milisegundos, Mongo Extended JSON e strings;
- * - ISO sem fuso é tratado como UTC, pois a API Movyo persiste horários em UTC;
+ * - ISO/MySQL sem fuso é tratado como horário local operacional; valores com `Z`/offset representam instantes absolutos;
  * - datas brasileiras DD/MM/AAAA HH:mm[:ss] são tratadas no horário local;
  * - valores inválidos retornam NaN em vez de gerar contadores incorretos.
  */
@@ -58,11 +58,11 @@ export function parseDateTimeMs(value) {
     return Number.isFinite(ms) ? ms : NaN;
   }
 
-  // A API trabalha em UTC. Alguns serializers removem o sufixo Z; recolocamos
-  // apenas quando a string é um timestamp ISO completo e realmente não tem fuso.
+  // MySQL DATETIME não possui fuso e representa o horário local da operação.
+  // Adicionar "Z" deslocava o relógio em 3h no Brasil e gerava contadores incorretos.
   const isNaiveIsoDateTime =
     /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?$/.test(raw);
-  const normalized = isNaiveIsoDateTime ? `${raw.replace(" ", "T")}Z` : raw;
+  const normalized = isNaiveIsoDateTime ? raw.replace(" ", "T") : raw;
 
   const ms = Date.parse(normalized);
   return Number.isFinite(ms) ? ms : NaN;
@@ -127,6 +127,8 @@ export function getPedidoTimerStartMs(pedido) {
       pedido?.statusEmEntregaEm,
       pedido?.statusAtualizadoEm,
       pedido?.statusUpdatedAt,
+      pedido?.updatedAt,
+      pedido?.updated_at,
       pedido?.historicoStatus?.em_entrega,
       pedido?.historico?.em_entrega
     );
@@ -135,6 +137,7 @@ export function getPedidoTimerStartMs(pedido) {
   ) {
     stageMs = firstValidDateTimeMs(
       pedido?.emProducaoEm,
+      pedido?.aceitoEm,
       pedido?.em_producao_em,
       pedido?.producaoEm,
       pedido?.producaoIniciadaEm,
@@ -142,6 +145,8 @@ export function getPedidoTimerStartMs(pedido) {
       pedido?.statusEmProducaoEm,
       pedido?.statusAtualizadoEm,
       pedido?.statusUpdatedAt,
+      pedido?.updatedAt,
+      pedido?.updated_at,
       pedido?.cozinha?.iniciadoEm,
       pedido?.historicoStatus?.em_producao,
       pedido?.historico?.em_producao

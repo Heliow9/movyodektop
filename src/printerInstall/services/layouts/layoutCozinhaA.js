@@ -90,6 +90,16 @@ function getExtraQty(extra) {
   const n = Number(qtd);
   return Number.isFinite(n) && n > 1 ? `${n}x ` : "";
 }
+function collectSabores(item = {}) {
+  const out = [];
+  [item.saboresSelecionados, item.sabores].forEach((list) => {
+    normalizeExtrasList(list).forEach((extra) => {
+      const name = getExtraName(extra);
+      if (name) out.push(name);
+    });
+  });
+  return Array.from(new Set(out));
+}
 function collectExtras(item = {}) {
   const lists = [
     item.adicionais,
@@ -103,8 +113,6 @@ function collectExtras(item = {}) {
     item.personalizacoes,
     item.personalizados,
     item.modificadores,
-    item.saboresSelecionados,
-    item.sabores,
   ];
   const out = [];
   lists.forEach((list) => {
@@ -134,7 +142,7 @@ function isEntrega(item = {}) {
 
 module.exports = function gerarTextoCozinhaA(dados, printSettings = {}) {
   const columns = Number(printSettings?.columns) || 48;
-  const feedLines = Number(printSettings?.feedLines ?? 3) || 3;
+  const feedLines = Number.isFinite(Number(printSettings?.feedLines)) ? Number(printSettings.feedLines) : 3;
   const cutMode = printSettings?.cutMode || "full";
   const encoding = (printSettings?.encoding || "win1252").toLowerCase();
   const viaAtual = Number(dados?.viaAtual || printSettings?.viaAtual || 1);
@@ -146,6 +154,8 @@ module.exports = function gerarTextoCozinhaA(dados, printSettings = {}) {
   texto += TEXT_NORMAL + TEXT_BOLD_OFF;
   wrapText(getRestaurantName(dados, printSettings), columns).forEach((l) => (texto += l + LF));
   texto += `PEDIDO #${getNumeroPedido(dados)}` + LF;
+  const origemPedido = firstValue(dados.origem, dados.marketplace, dados.canalVenda).toLowerCase();
+  if (origemPedido === "ifood") texto += TEXT_DOUBLE + TEXT_BOLD + "*** IFOOD ***" + TEXT_BOLD_OFF + TEXT_NORMAL + LF;
   if (totalVias > 1) texto += `VIA ${viaAtual}/${totalVias}` + LF;
   texto += moment().format("DD/MM/YYYY HH:mm") + LF;
   texto += "=".repeat(columns) + LF;
@@ -157,6 +167,7 @@ module.exports = function gerarTextoCozinhaA(dados, printSettings = {}) {
   if (origem) texto += `Origem: ${origem}` + LF;
   if (mesa) texto += `Mesa/Comanda: ${mesa}` + LF;
   if (cliente) texto += `Cliente: ${cliente}` + LF;
+  if (origemPedido === "ifood" && dados.pickupCode) texto += TEXT_BOLD + `Codigo coleta: ${dados.pickupCode}` + TEXT_BOLD_OFF + LF;
 
   const obsPedido = getObsPedido(dados);
   if (obsPedido) {
@@ -178,6 +189,11 @@ module.exports = function gerarTextoCozinhaA(dados, printSettings = {}) {
     texto += TEXT_BOLD;
     wrapText(`${itemQty(item)}x ${itemName(item)}`, columns).forEach((l) => (texto += l + LF));
     texto += TEXT_BOLD_OFF;
+
+    const sabores = collectSabores(item);
+    if (sabores.length) {
+      wrapText(`  Sabores (${sabores.length}): ${sabores.join(" / ")}`, columns).forEach((l) => (texto += l + LF));
+    }
 
     collectExtras(item).forEach((extra) => {
       wrapText(`  + ${extra}`, columns).forEach((l) => (texto += l + LF));

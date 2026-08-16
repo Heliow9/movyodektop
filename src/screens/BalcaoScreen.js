@@ -407,6 +407,7 @@ function ConfigProdutoModal({ visible, produto, onClose, onConfirm }) {
 
   const isPizza = produto?.categoriaType === "pizza" || arr(produto?.saboresDisponiveis).length > 0;
   const maxSabores = Math.max(1, Number(produto?.maxSabores || 1));
+  const exigeSaboresExatos = isPizza && arr(produto?.saboresDisponiveis).length > 1 && maxSabores > 1;
 
   const precoTotal = useMemo(() => {
     if (!produto) return 0;
@@ -426,7 +427,10 @@ function ConfigProdutoModal({ visible, produto, onClose, onConfirm }) {
 
   const confirmar = () => {
     if (!produto) return;
-    if (isPizza && arr(produto.saboresDisponiveis).length && saboresSelecionados.length === 0) return setErro("Escolha pelo menos um sabor.");
+    if (isPizza && arr(produto.saboresDisponiveis).length) {
+      if (exigeSaboresExatos && saboresSelecionados.length !== maxSabores) return setErro(`Escolha exatamente ${maxSabores} sabor(es).`);
+      if (!exigeSaboresExatos && saboresSelecionados.length === 0) return setErro("Escolha pelo menos um sabor.");
+    }
     for (const tipo of arr(produto.tiposExtras)) {
       const sel = arr(tiposExtrasSelecionados[tipo.nome]);
       if (tipo.obrigatorio && sel.length < Math.max(1, Number(tipo.minimoSelecionados || 1))) return setErro(`Escolha uma opção em ${tipo.nome}.`);
@@ -442,6 +446,8 @@ function ConfigProdutoModal({ visible, produto, onClose, onConfirm }) {
       imagem: produto.imagem || "",
       imprimir: !!produto.imprimir,
       imprimeNaCozinha: !!produto.imprimeNaCozinha,
+      maxSabores,
+      calculoPrecoPor: produto.calculoPrecoPor || "maior",
       saboresSelecionados,
       bordaSelecionada: bordaSelecionada === "nenhum" ? null : produto.bordasDisponiveis?.find((b) => b.nome === bordaSelecionada),
       adicionalSelecionado: adicionalSelecionado === "nenhum" ? null : produto.adicionais?.find((a) => a.nome === adicionalSelecionado),
@@ -466,7 +472,7 @@ function ConfigProdutoModal({ visible, produto, onClose, onConfirm }) {
             </View>
             {!!erro && <Text style={styles.warnText}>{erro}</Text>}
             <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
-              {isPizza && arr(produto?.saboresDisponiveis).length > 0 && <View style={styles.block}><Text style={styles.blockTitle}>Sabores {maxSabores > 1 ? `(até ${maxSabores})` : ""}</Text>{produto.saboresDisponiveis.map((s, i) => { const checked = saboresSelecionados.includes(s.nome); const disabled = !checked && saboresSelecionados.length >= maxSabores; return <OptionRow key={`${s.nome}-${i}`} type={maxSabores > 1 ? "checkbox" : "radio"} selected={checked} disabled={disabled} label={`${s.nome}${s.preco ? ` (+${money(s.preco)})` : ""}`} onPress={() => { if (maxSabores === 1) setSaboresSelecionados([s.nome]); else setSaboresSelecionados((prev) => checked ? prev.filter((x) => x !== s.nome) : [...prev, s.nome]); }} />; })}</View>}
+              {isPizza && arr(produto?.saboresDisponiveis).length > 0 && <View style={styles.block}><Text style={styles.blockTitle}>Sabores {maxSabores > 1 ? `(escolha ${maxSabores})` : ""}</Text>{produto.saboresDisponiveis.map((s, i) => { const checked = saboresSelecionados.includes(s.nome); const disabled = !checked && saboresSelecionados.length >= maxSabores; return <OptionRow key={`${s.nome}-${i}`} type={maxSabores > 1 ? "checkbox" : "radio"} selected={checked} disabled={disabled} label={`${s.nome}${s.preco ? ` (+${money(s.preco)})` : ""}`} onPress={() => { if (maxSabores === 1) setSaboresSelecionados([s.nome]); else setSaboresSelecionados((prev) => checked ? prev.filter((x) => x !== s.nome) : [...prev, s.nome]); }} />; })}</View>}
               {arr(produto?.bordasDisponiveis).length > 0 && <View style={styles.block}><Text style={styles.blockTitle}>Borda</Text><OptionRow selected={bordaSelecionada === "nenhum"} label="Sem borda" onPress={() => setBordaSelecionada("nenhum")} />{produto.bordasDisponiveis.map((b, i) => <OptionRow key={`${b.nome}-${i}`} selected={bordaSelecionada === b.nome} label={`${b.nome} (+${money(b.preco)})`} onPress={() => setBordaSelecionada(b.nome)} />)}</View>}
               {arr(produto?.adicionais).length > 0 && <View style={styles.block}><Text style={styles.blockTitle}>Adicional</Text><OptionRow selected={adicionalSelecionado === "nenhum"} label="Sem adicional" onPress={() => setAdicionalSelecionado("nenhum")} />{produto.adicionais.map((a, i) => <OptionRow key={`${a.nome}-${i}`} selected={adicionalSelecionado === a.nome} label={`${a.nome} (+${money(a.preco)})`} onPress={() => setAdicionalSelecionado(a.nome)} />)}</View>}
               {arr(produto?.tiposExtras).map((tipo, idx) => { const itens = arr(tipo.itens).filter((x) => safeText(x?.nome)); if (!itens.length) return null; const sel = arr(tiposExtrasSelecionados[tipo.nome]); const unico = keyNorm(tipo.tipoSelecion).includes("unico"); const max = tipo.maximoSelecionados; return <View key={`${tipo.nome}-${idx}`} style={styles.block}><Text style={styles.blockTitle}>{tipo.nome}{tipo.obrigatorio ? " *" : ""}</Text>{!tipo.obrigatorio && unico && <OptionRow selected={sel.length === 0} label="Nenhum" onPress={() => setTiposExtrasSelecionados((prev) => ({ ...prev, [tipo.nome]: [] }))} />}{itens.map((it, i) => { const checked = sel.some((x) => x?.nome === it.nome); const disabled = !checked && !unico && max != null && sel.length >= Number(max); return <OptionRow key={`${it.nome}-${i}`} type={unico ? "radio" : "checkbox"} selected={checked} disabled={disabled} label={`${it.nome} (+${money(it.preco)})`} onPress={() => { const next = unico ? [it] : checked ? sel.filter((x) => x?.nome !== it.nome) : [...sel, it]; setTiposExtrasSelecionados((prev) => ({ ...prev, [tipo.nome]: next })); }} />; })}</View>; })}

@@ -146,13 +146,14 @@ export default function Produtos() {
         {/* Snackbar global da tela */}
         <Snackbar
           open={snackbar.open}
-          autoHideDuration={3000}
+          autoHideDuration={4500}
           onClose={handleCloseSnackbar}
-          anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+          anchorOrigin={{ vertical: "top", horizontal: "right" }}
         >
           <Alert
             onClose={handleCloseSnackbar}
             severity={snackbar.severity}
+            variant="filled"
             sx={{ width: "100%" }}
           >
             {snackbar.message}

@@ -1,0 +1,179 @@
+/*
+ * Sistema visual global das notificações do Movyo Desktop.
+ * Mantém mensagens acima de menus, drawers e modais e impede que o estilo
+ * genérico de Paper deixe Alerts preenchidos com fundo claro e texto branco.
+ */
+
+.MuiSnackbar-root {
+  z-index: 30000 !important;
+  max-width: min(560px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.MuiSnackbar-root > * {
+  pointer-events: auto;
+}
+
+.MuiSnackbar-root .MuiPaper-root,
+.MuiSnackbar-root .MuiAlert-root,
+.MuiSnackbar-root .MuiSnackbarContent-root {
+  background-image: none !important;
+  opacity: 1 !important;
+}
+
+.MuiSnackbar-root .MuiAlert-root {
+  width: min(520px, calc(100vw - 32px));
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  border-radius: 16px !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: 0 18px 50px rgba(2, 6, 23, 0.34) !important;
+  padding: 10px 14px !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  animation: movyo-toast-enter 180ms ease-out both;
+}
+
+.MuiSnackbar-root .MuiSnackbarContent-root {
+  width: min(520px, calc(100vw - 32px));
+  min-height: 58px;
+  border-radius: 16px !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  background-color: #0f172a !important;
+  color: #ffffff !important;
+  box-shadow: 0 18px 50px rgba(2, 6, 23, 0.34) !important;
+  font-size: 0.94rem;
+  font-weight: 800;
+  line-height: 1.4;
+  animation: movyo-toast-enter 180ms ease-out both;
+}
+
+.MuiSnackbar-root .MuiAlert-message {
+  color: inherit !important;
+  font-size: 0.94rem;
+  font-weight: 850;
+  line-height: 1.42;
+  letter-spacing: 0.005em;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  padding: 2px 0;
+}
+
+.MuiSnackbar-root .MuiAlert-icon,
+.MuiSnackbar-root .MuiAlert-action,
+.MuiSnackbar-root .MuiAlert-action .MuiIconButton-root,
+.MuiSnackbar-root .MuiAlert-action .MuiButton-root {
+  color: inherit !important;
+  opacity: 1 !important;
+}
+
+.MuiSnackbar-root .MuiAlert-icon {
+  font-size: 25px;
+  margin-right: 11px;
+}
+
+.MuiSnackbar-root .MuiAlert-action {
+  align-items: center;
+  padding-top: 0;
+}
+
+/* Variantes preenchidas: contraste forte para leitura imediata. */
+.MuiSnackbar-root .MuiAlert-filledSuccess {
+  background-color: #047857 !important;
+  color: #ffffff !important;
+}
+
+.MuiSnackbar-root .MuiAlert-filledError {
+  background-color: #b42318 !important;
+  color: #ffffff !important;
+}
+
+.MuiSnackbar-root .MuiAlert-filledWarning {
+  background-color: #9a6700 !important;
+  color: #ffffff !important;
+}
+
+.MuiSnackbar-root .MuiAlert-filledInfo {
+  background-color: #075985 !important;
+  color: #ffffff !important;
+}
+
+/* Também reforça Alerts sem variant=filled encontrados em telas legadas. */
+.MuiSnackbar-root .MuiAlert-standardSuccess,
+.MuiSnackbar-root .MuiAlert-outlinedSuccess {
+  background-color: #ecfdf3 !important;
+  color: #065f46 !important;
+  border-color: #6ee7b7 !important;
+}
+
+.MuiSnackbar-root .MuiAlert-standardError,
+.MuiSnackbar-root .MuiAlert-outlinedError {
+  background-color: #fff1f2 !important;
+  color: #9f1239 !important;
+  border-color: #fda4af !important;
+}
+
+.MuiSnackbar-root .MuiAlert-standardWarning,
+.MuiSnackbar-root .MuiAlert-outlinedWarning {
+  background-color: #fffbeb !important;
+  color: #854d0e !important;
+  border-color: #fcd34d !important;
+}
+
+.MuiSnackbar-root .MuiAlert-standardInfo,
+.MuiSnackbar-root .MuiAlert-outlinedInfo {
+  background-color: #eff6ff !important;
+  color: #1e3a8a !important;
+  border-color: #93c5fd !important;
+}
+
+/* Distância segura das bordas e do menu lateral. */
+.MuiSnackbar-anchorOriginTopRight {
+  top: 22px !important;
+  right: 22px !important;
+}
+
+.MuiSnackbar-anchorOriginTopCenter {
+  top: 22px !important;
+}
+
+.MuiSnackbar-anchorOriginBottomRight {
+  right: 22px !important;
+  bottom: 22px !important;
+}
+
+.MuiSnackbar-anchorOriginBottomCenter {
+  bottom: 22px !important;
+}
+
+@keyframes movyo-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 700px) {
+  .MuiSnackbar-root {
+    left: 16px !important;
+    right: 16px !important;
+    max-width: none;
+  }
+
+  .MuiSnackbar-root .MuiAlert-root,
+  .MuiSnackbar-root .MuiSnackbarContent-root {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .MuiSnackbar-root .MuiAlert-root,
+  .MuiSnackbar-root .MuiSnackbarContent-root {
+    animation: none;
+  }
+}

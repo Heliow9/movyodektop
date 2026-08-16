@@ -14,6 +14,7 @@ import {
   Skeleton,
   LinearProgress,
   Avatar,
+  Button,
 } from "@mui/material";
 
 import EditIcon from "@mui/icons-material/Edit";
@@ -21,6 +22,8 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
+import SyncAltRoundedIcon from "@mui/icons-material/SyncAltRounded";
+import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
 
 function clamp01(n) {
   const x = Number(n);
@@ -60,6 +63,8 @@ export default function InsumosTab({
   formatQtd,
   onEdit,
   onRemove,
+  onMove,
+  onHistory,
 }) {
   const list = Array.isArray(insumosFiltrados) ? insumosFiltrados : [];
 
@@ -292,6 +297,28 @@ export default function InsumosTab({
                     </Typography>
                   )}
                 </Box>
+
+                <Divider sx={{ my: 1.5 }} />
+                <Stack direction="row" gap={0.8}>
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="contained"
+                    startIcon={<SyncAltRoundedIcon />}
+                    onClick={() => onMove?.(ins)}
+                  >
+                    Movimentar
+                  </Button>
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<HistoryRoundedIcon />}
+                    onClick={() => onHistory?.(ins)}
+                  >
+                    Histórico
+                  </Button>
+                </Stack>
               </CardContent>
             </Card>
           </Grid>

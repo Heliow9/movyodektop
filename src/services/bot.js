@@ -6,7 +6,17 @@ export async function verificarStatusBot(restauranteId, onConectar) {
     const ligado = typeof data?.ligado === 'boolean' ? data.ligado : undefined;
     const conectado = typeof data?.conectado === 'boolean' ? data.conectado : undefined;
     if (ligado && !conectado) onConectar?.();
-    return { ligado, conectado, erro: false, raw: data };
+    return {
+      ligado,
+      conectado,
+      estado: data?.estado,
+      temQr: Boolean(data?.temQr),
+      tentativas: Number(data?.tentativas || 0),
+      erroConexao: data?.erroConexao || null,
+      atualizadoEm: data?.atualizadoEm || null,
+      erro: false,
+      raw: data,
+    };
   } catch (e) {
     console.warn('Erro ao verificar bot:', e);
     // Não devolve false aqui para não desligar visualmente o switch por falha momentânea de polling/API.

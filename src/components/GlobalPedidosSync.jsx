@@ -5,10 +5,10 @@ import { usePedidos } from "../contexts/PedidosContext";
 import { fetchMe, fetchPedidos } from "../services/api";
 import { createSocket } from "../services/sockets";
 import { enqueuePrint } from '../services/printQueue';
+import { getAutomaticPrintJobs } from "../services/printProfiles";
 import { resolveLogoUrl } from "../utils/resolveAssetUrl";
 import { getPedidoCreatedMs } from "../utils/dateTime";
 
-const PRINTED_IDS_STORAGE_KEY = "movyoAutoPrintPedidos";
 
 function safeText(v) {
   if (v == null) return "";
@@ -170,24 +170,6 @@ function formatPedidoServidor(p) {
   };
 }
 
-function getStoredPrintedIds() {
-  try {
-    const raw = sessionStorage.getItem(PRINTED_IDS_STORAGE_KEY) || "[]";
-    const arr = JSON.parse(raw);
-    return new Set(Array.isArray(arr) ? arr : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function savePrintedIds(set) {
-  try {
-    sessionStorage.setItem(PRINTED_IDS_STORAGE_KEY, JSON.stringify(Array.from(set).slice(-400)));
-  } catch {
-    // noop
-  }
-}
-
 function isPrintablePedido(pedido) {
   const origem = normKey(pedido?.origem || pedido?.tipo);
   const status = normalizarStatusPainel(pedido);
@@ -200,10 +182,9 @@ function isPrintablePedido(pedido) {
 export default function GlobalPedidosSync({ authenticated }) {
   const { setPedidos } = usePedidos();
   const [restauranteId, setRestauranteId] = useState("");
-  const [ctx, setCtx] = useState({ nomeRestaurante: "", logoUrl: "" });
+  const [ctx, setCtx] = useState({ nomeRestaurante: "", logoUrl: "", cloudPrintSettings: null });
 
   const knownIdsRef = useRef(new Set());
-  const printedIdsRef = useRef(getStoredPrintedIds());
   const autoPrintRef = useRef(localStorage.getItem("autoImprimir") === "true");
   const refreshTimerRef = useRef(null);
   const lastFetchRef = useRef(0);
@@ -255,7 +236,11 @@ export default function GlobalPedidosSync({ authenticated }) {
         if (!alive) return;
         const nomeMe = me?.data?.nome || me?.data?.nomeFantasia || me?.data?.restaurante?.nome || "";
         const logo = resolveLogoUrl(me?.data, sessao?.logoUrl || sessao?.logoSlug || "");
-        setCtx({ nomeRestaurante: nomeMe || nomeSessao || "", logoUrl: logo || "" });
+        setCtx({
+          nomeRestaurante: nomeMe || nomeSessao || "",
+          logoUrl: logo || "",
+          cloudPrintSettings: me?.data?.configuracaoImpressao || null,
+        });
       } catch (e) {
         console.warn("[MovyoSync] Não consegui carregar dados do restaurante:", e?.message || e);
       }
@@ -277,27 +262,22 @@ export default function GlobalPedidosSync({ authenticated }) {
   const imprimirSeNecessario = useCallback(async (pedido, source = "socket") => {
     const id = pedido?.id || pedido?._id;
     if (!id || !autoPrintRef.current || !isPrintablePedido(pedido)) return;
-    if (printedIdsRef.current.has(id)) return;
-
-    printedIdsRef.current.add(id);
-    savePrintedIds(printedIdsRef.current);
 
     try {
-      await enqueuePrint(pedido, {
+      const jobs = getAutomaticPrintJobs(pedido, {
         restauranteId,
         nomeRestaurante: ctx.nomeRestaurante,
         logoUrl: ctx.logoUrl,
-        tipoImpressao: normKey(pedido?.origem) === "cozinha" ? "cozinha" : "balcao",
-      }, source);
-      window.dispatchEvent(new CustomEvent("movyo:autoprint:ok", { detail: { pedidoId: id, source } }));
+        cloudPrintSettings: ctx.cloudPrintSettings,
+      });
+      for (const job of jobs) {
+        await enqueuePrint(job.pedido, job.options, source);
+      }
     } catch (e) {
       console.warn("[MovyoSync] Auto Print falhou:", e?.message || e);
-      // libera para o próximo evento tentar novamente
-      printedIdsRef.current.delete(id);
-      savePrintedIds(printedIdsRef.current);
       window.dispatchEvent(new CustomEvent("movyo:autoprint:error", { detail: { pedidoId: id, error: e?.message || String(e), source } }));
     }
-  }, [ctx.logoUrl, ctx.nomeRestaurante, restauranteId]);
+  }, [ctx.cloudPrintSettings, ctx.logoUrl, ctx.nomeRestaurante, restauranteId]);
 
   const fetchPedidosFresh = useCallback(async ({ allowPrintNew = false } = {}) => {
     if (!restauranteId) return [];

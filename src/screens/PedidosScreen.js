@@ -24,8 +24,13 @@ import { getSession } from "../api/storage/session";
 import { connectSocket, getSocket } from "../socket/socket";
 import { useAppTheme } from "../theme/ThemeProvider";
 import { cachedApiGet } from "../utils/smartCache";
+const {
+  pickPedidoItems,
+  pickPedidoTotal,
+  toMoneyNumber,
+} = require("../utils/pedidoTotals");
 
-const PEDIDOS_CACHE_KEY = "garcom:pedidos:list:v3:hoje";
+const PEDIDOS_CACHE_KEY = "garcom:pedidos:list:v4:totais";
 
 const STATUS_LABELS = {
   pendente: "Pendente",
@@ -59,8 +64,7 @@ const STATUS_ORDER = [
 ];
 
 const money = (v) => {
-  const n = Number(v || 0);
-  if (!Number.isFinite(n)) return "R$ 0,00";
+  const n = toMoneyNumber(v);
   return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 };
 
@@ -119,9 +123,9 @@ const pickCliente = (p) =>
   safeText(p?.nomeCliente || p?.cliente?.nome || p?.clienteNome || p?.mesaCliente || p?.cliente) ||
   (p?.mesaNumero ? `Mesa ${p.mesaNumero}` : "Cliente");
 const pickNumero = (p) => p?.numeroPedido || p?.numero_pedido || p?.pedidoNumero || p?.codigoPedido || p?.numero || p?.codigo || p?._id?.slice?.(-6) || "—";
-const pickTotal = (p) => p?.total ?? p?.valorTotal ?? p?.valor ?? p?.subtotal ?? 0;
+const pickTotal = (p) => pickPedidoTotal(p);
 const pickPagamento = (p) => safeText(p?.formaPagamento || p?.formadePagamento || p?.metodoPagamento || p?.pagamento?.metodo || p?.pagamento || p?.pagamentos?.[0]?.metodo || "Não informado");
-const pickItens = (p) => (Array.isArray(p?.itens) ? p.itens : Array.isArray(p?.items) ? p.items : []);
+const pickItens = (p) => pickPedidoItems(p);
 
 function fmtDate(v) {
   if (!v) return "Agora";
@@ -258,7 +262,7 @@ export default function PedidosScreen({ navigation, route }) {
   const stats = useMemo(() => {
     const ativos = pedidos.filter((p) => !["cancelado", "entregue", "finalizado"].includes(normalizeStatus(p?.status))).length;
     const producao = pedidos.filter((p) => ["em_producao", "producao", "preparando", "em_preparo"].includes(normalizeStatus(p?.status))).length;
-    const totalListado = pedidos.reduce((acc, p) => acc + Number(pickTotal(p) || 0), 0);
+    const totalListado = pedidos.reduce((acc, p) => acc + toMoneyNumber(pickTotal(p)), 0);
     return { ativos, producao, totalListado };
   }, [pedidos]);
 
@@ -381,7 +385,7 @@ export default function PedidosScreen({ navigation, route }) {
 
         <View style={styles.itemsBox}>
           {itens.length ? itens.map((it, idx) => {
-            const itemCanceled = normalizeStatus(it?.status || it?.cozinha?.status) === "cancelado" || it?.cancelado === true;
+            const itemCanceled = it?._cancelado === true || normalizeStatus(it?.status || it?.cozinha?.status) === "cancelado" || it?.cancelado === true;
             return (
               <View key={`${id}_${idx}`} style={styles.itemRow}>
                 <View style={{ flex: 1, minWidth: 0 }}>

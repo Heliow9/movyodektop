@@ -1,8 +1,11 @@
-import React from "react";
-import { Box, Chip, Paper, Typography } from "@mui/material";
+import React, { useEffect, useState } from "react";
+import { Box, Button, Chip, CircularProgress, Paper, Typography } from "@mui/material";
 import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
 import TimerOutlinedIcon from "@mui/icons-material/TimerOutlined";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
+import QrCode2RoundedIcon from "@mui/icons-material/QrCode2Rounded";
+import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import { api } from "../services/api";
 
 const PALETTES = {
   success: {
@@ -49,16 +52,91 @@ function StatusIcon({ tone, sx }) {
   return <VerifiedUserOutlinedIcon sx={sx} />;
 }
 
+function formatBRL(value) {
+  return Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
 export default function LicenseStatusCard({ info }) {
+  const [billing, setBilling] = useState(info?.billing || null);
+  const [pixLoading, setPixLoading] = useState(false);
+  const [pixError, setPixError] = useState("");
+  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
+
+  useEffect(() => {
+    setBilling(info?.billing || null);
+    setPixError("");
+  }, [info?.billing]);
+
   const tone = info?.tone || "neutral";
   const palette = PALETTES[tone] || PALETTES.neutral;
-  const chipText = info?.hasDate
+  const descontoPct = Number(billing?.descontoPercentual || 0);
+  const cobranca = billing?.cobranca || null;
+  const mostrarPix = !!billing?.mostrarPix;
+  const pixCode = cobranca?.qrCode || cobranca?.pixCopiaECola || "";
+  const confirmed = paymentConfirmed || !!billing?.pagamentoConfirmado;
+  const chipText = confirmed
+    ? "Pago"
+    : info?.hasDate
     ? info.daysLeft < 0
       ? "Vencida"
       : info.daysLeft === 0
         ? "Vence hoje"
         : `${info.daysLeft} ${info.daysLeft === 1 ? "dia" : "dias"}`
     : "Sem data";
+  useEffect(() => {
+    if ((!pixCode && !cobranca?.paymentId) || confirmed) return undefined;
+    let cancelled = false;
+    let reloadTimer = null;
+
+    const consultarStatus = async () => {
+      try {
+        const res = await api.get("/api/restaurantes/cobranca/resumo");
+        if (cancelled) return;
+        const next = res?.data || null;
+        if (next) setBilling(next);
+        const aprovado =
+          !!next?.pagamentoConfirmado ||
+          (Number(next?.diasParaVencer) > 3 && !next?.mostrarPix && !next?.cobranca);
+        if (aprovado) {
+          setPaymentConfirmed(true);
+          reloadTimer = setTimeout(() => window.location.reload(), 1500);
+        }
+      } catch {
+        // Mantem o polling silencioso; o usuario ainda pode copiar/pagar normalmente.
+      }
+    };
+
+    const firstTimer = setTimeout(consultarStatus, 2500);
+    const interval = setInterval(consultarStatus, 7000);
+    return () => {
+      cancelled = true;
+      clearTimeout(firstTimer);
+      clearInterval(interval);
+      if (reloadTimer) clearTimeout(reloadTimer);
+    };
+  }, [pixCode, cobranca?.paymentId, confirmed]);
+
+  async function gerarPix() {
+    try {
+      setPixLoading(true);
+      setPixError("");
+      const res = await api.post("/api/restaurantes/cobranca/pix");
+      setBilling(res?.data?.resumo || billing);
+    } catch (err) {
+      setPixError(err?.response?.data?.mensagem || err?.response?.data?.message || err?.message || "Nao foi possivel gerar o Pix agora.");
+    } finally {
+      setPixLoading(false);
+    }
+  }
+
+  async function copiarPix() {
+    if (!pixCode || typeof navigator === "undefined") return;
+    try {
+      await navigator.clipboard?.writeText(pixCode);
+    } catch {
+      // Permissao de clipboard pode falhar em alguns shells do Electron.
+    }
+  }
 
   return (
     <Paper
@@ -104,14 +182,101 @@ export default function LicenseStatusCard({ info }) {
               lineHeight: 1.1,
             }}
           >
-            LICENÇA MOVYO
+            LICENCA MOVYO
           </Typography>
           <Typography sx={{ mt: 0.35, color: palette.titleColor, fontWeight: 950, fontSize: 17, lineHeight: 1.2 }}>
-            {info?.title || "Status da licença"}
+            {confirmed ? "Pagamento aprovado" : info?.title || "Status da licenca"}
           </Typography>
           <Typography sx={{ mt: 0.35, color: "#475569", fontSize: 12.5, lineHeight: 1.35 }}>
-            {info?.subtitle || "Acompanhe o vencimento da licença do restaurante."}
+            {confirmed
+              ? "Mensalidade confirmada. Estamos atualizando a licenca automaticamente."
+              : info?.subtitle || "Acompanhe o vencimento da licenca do restaurante."}
           </Typography>
+
+          {billing?.valorPlano > 0 ? (
+            <Box sx={{ mt: 1.1, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+              <Typography sx={{ color: "#334155", fontSize: 12.5, fontWeight: 800 }}>
+                Plano {billing.planoNome || billing.planoCodigo || "Movyo"}: {formatBRL(billing.valorPlano)}
+              </Typography>
+              {descontoPct > 0 ? (
+                <Chip
+                  size="small"
+                  label={`Desconto especial ${descontoPct}% - economia de ${formatBRL(billing.descontoValor)}`}
+                  sx={{ bgcolor: "#dcfce7", color: "#166534", fontWeight: 950, borderRadius: 999 }}
+                />
+              ) : null}
+              <Typography sx={{ color: "#111827", fontSize: 12.5, fontWeight: 950 }}>
+                Total: {formatBRL(billing.valorFinal)}
+              </Typography>
+              {mostrarPix ? (
+                <Button
+                  size="small"
+                  variant="contained"
+                  disabled={pixLoading}
+                  startIcon={pixLoading ? <CircularProgress size={14} color="inherit" /> : <QrCode2RoundedIcon />}
+                  onClick={gerarPix}
+                  sx={{
+                    borderRadius: 999,
+                    textTransform: "none",
+                    fontWeight: 950,
+                    px: 1.6,
+                    bgcolor: "#ff3b8a",
+                    "&:hover": { bgcolor: "#e11d72" },
+                  }}
+                >
+                  {pixCode ? "Pix gerado" : "Gerar Pix"}
+                </Button>
+              ) : null}
+            </Box>
+          ) : null}
+
+          {pixError ? (
+            <Typography sx={{ mt: 0.8, color: "#be123c", fontSize: 12, fontWeight: 800 }}>
+              {pixError}
+            </Typography>
+          ) : null}
+
+          {confirmed ? (
+            <Typography sx={{ mt: 0.8, color: "#166534", fontSize: 13, fontWeight: 950 }}>
+              Pagamento recebido. A licenca sera renovada nesta tela em instantes.
+            </Typography>
+          ) : null}
+
+          {pixCode ? (
+            <Box sx={{ mt: 1, display: "flex", alignItems: "center", gap: 1.2, flexWrap: "wrap" }}>
+              {cobranca?.qrCodeBase64 ? (
+                <Box
+                  component="img"
+                  src={`data:image/png;base64,${cobranca.qrCodeBase64}`}
+                  alt="QR Code Pix da mensalidade"
+                  sx={{
+                    width: { xs: 154, sm: 178 },
+                    height: { xs: 154, sm: 178 },
+                    borderRadius: 2,
+                    border: "1px solid #e2e8f0",
+                    bgcolor: "#fff",
+                    p: 1,
+                    imageRendering: "pixelated",
+                    boxSizing: "border-box",
+                  }}
+                />
+              ) : null}
+              <Box sx={{ minWidth: 0, flex: "1 1 260px" }}>
+                <Typography sx={{ color: "#475569", fontSize: 11.5, fontWeight: 800 }}>
+                  Pix copia e cola da mensalidade
+                </Typography>
+                <Typography
+                  title={pixCode}
+                  sx={{ mt: 0.25, color: "#0f172a", fontSize: 11, lineHeight: 1.35, wordBreak: "break-all", maxHeight: 31, overflow: "hidden" }}
+                >
+                  {pixCode}
+                </Typography>
+              </Box>
+              <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={copiarPix} sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}>
+                Copiar
+              </Button>
+            </Box>
+          ) : null}
         </Box>
 
         <Chip

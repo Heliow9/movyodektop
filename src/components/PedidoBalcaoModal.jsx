@@ -603,12 +603,14 @@ function ModalConfigProdutoBalcao({ open, onClose, produto, onConfirm, restauran
   if (!produto) return null;
 
   const validate = () => {
-    // ✅ FIX: “pelo menos 1” e “até maxSabores” (não “exatamente”)
     if (isPizza) {
       const len = Array.isArray(produto?.saboresDisponiveis) ? produto.saboresDisponiveis.length : 0;
 
       if (len > 0) {
-        if (saboresSelecionados.length < 1) return "Selecione pelo menos 1 sabor.";
+        if (maxSabores > 1 && saboresSelecionados.length !== maxSabores) {
+          return `Selecione exatamente ${maxSabores} sabor(es).`;
+        }
+        if (maxSabores <= 1 && saboresSelecionados.length < 1) return "Selecione pelo menos 1 sabor.";
         if (maxSabores > 0 && saboresSelecionados.length > maxSabores) {
           return `Selecione no máximo ${maxSabores} sabor(es).`;
         }
@@ -668,6 +670,12 @@ function ModalConfigProdutoBalcao({ open, onClose, produto, onConfirm, restauran
       produtoId: produto._id,
       imagem: produto.imagem || "",
       categoriaType: produto.categoriaType || "",
+      categoriaNome: produto.categoria?.nome || produto.categoriaNome || "",
+      categoria: produto.categoria || null,
+      setorImpressao: produto.setorImpressao || "auto",
+      imprimeNaCozinha: produto.imprimeNaCozinha !== false && produto.imprimir !== false,
+      maxSabores,
+      calculoPrecoPor: produto.calculoPrecoPor || "maior",
       saboresSelecionados,
       bordaSelecionada:
         bordaSelecionada === "nenhum"
@@ -732,7 +740,7 @@ function ModalConfigProdutoBalcao({ open, onClose, produto, onConfirm, restauran
         {isPizza && produto.saboresDisponiveis?.length > 0 && (
           <Box sx={{ mt: 1 }}>
             <Typography variant="subtitle1" fontWeight={900} gutterBottom>
-              Sabores {isPizzaMultiSabor ? `(escolha até ${maxSabores})` : ""}
+              Sabores {isPizzaMultiSabor ? `(escolha ${maxSabores})` : ""}
             </Typography>
 
             {produto.saboresDisponiveis.length === 1 || maxSabores === 1 ? (
@@ -1871,7 +1879,7 @@ export default function PedidoBalcaoModal({
     setBalcaoOpenConfig(true);
   }, []);
 
-  const imprimirBalcao = useCallback(() => {
+  const imprimirBalcao = useCallback(async () => {
     const itens = validarItens();
     if (!itens.length) {
       notify("Sem itens válidos para imprimir.", "warning");
@@ -1880,9 +1888,12 @@ export default function PedidoBalcaoModal({
 
     const pedidoFake = {
       id: balcaoPedidoServidor?._id || "BALCAO",
+      _id: balcaoPedidoServidor?._id || "BALCAO",
+      numeroPedido: balcaoPedidoServidor?.numeroPedido || "",
       nome: `Balcão — ${balcaoNomeCliente || "Cliente"}`,
       status: "balcao",
       cliente: balcaoNomeCliente || "Cliente",
+      nomeCliente: balcaoNomeCliente || "Cliente",
       telefone: balcaoTelefone || "",
       enderecoCliente: balcaoEndereco || "",
       residenciaNumero: balcaoNumero || "",
@@ -1890,10 +1901,23 @@ export default function PedidoBalcaoModal({
       residenciaReferencia: balcaoReferencia || "",
       itens,
       total: round2(totalBalcao),
+      valorTotal: round2(totalBalcao),
+      formaPagamento: balcaoPedidoServidor?.formaPagamento || balcaoPedidoServidor?.formadePagamento || "",
     };
 
-    enviarParaImpressao(pedidoFake, { restauranteId, nomeRestaurante, logoUrl });
-    notify("Enviado para impressão ✅", "success");
+    try {
+      notify("Enviando para a impressora...", "info");
+      await enviarParaImpressao(pedidoFake, {
+        restauranteId,
+        nomeRestaurante,
+        logoUrl,
+        destinationId: "cliente",
+        forceReprint: true,
+      });
+      notify("Impressão confirmada pelo serviço ✅", "success");
+    } catch (error) {
+      notify(error?.message || "Não foi possível imprimir.", "error");
+    }
   }, [
     validarItens,
     balcaoPedidoServidor,
@@ -2390,7 +2414,7 @@ export default function PedidoBalcaoModal({
       />
 
       {/* snackbar local */}
-      <Snackbar open={snackbar.open} autoHideDuration={3200} onClose={() => setSnackbar((s) => ({ ...s, open: false }))}>
+      <Snackbar open={snackbar.open} autoHideDuration={4500} anchorOrigin={{ vertical: "top", horizontal: "right" }} onClose={() => setSnackbar((s) => ({ ...s, open: false }))}>
         <Alert severity={snackbar.severity} variant="filled" onClose={() => setSnackbar((s) => ({ ...s, open: false }))}>
           {snackbar.message}
         </Alert>

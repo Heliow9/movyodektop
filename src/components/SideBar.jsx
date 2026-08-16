@@ -13,6 +13,7 @@ import {
 } from "@mui/material";
 
 import HomeIcon from "@mui/icons-material/Home";
+import ViewKanbanRoundedIcon from "@mui/icons-material/ViewKanbanRounded";
 import ShoppingCartIcon from "@mui/icons-material/ShoppingCart";
 import StoreIcon from "@mui/icons-material/Store";
 import MapRoundedIcon from "@mui/icons-material/MapRounded";
@@ -24,31 +25,49 @@ import PointOfSaleIcon from "@mui/icons-material/PointOfSale";
 import RocketLaunchIcon from "@mui/icons-material/RocketLaunch";
 import LocalShippingIcon from "@mui/icons-material/LocalShipping";
 import MonitorHeartIcon from "@mui/icons-material/MonitorHeart";
+import FactCheckRoundedIcon from "@mui/icons-material/FactCheckRounded";
 import { usePedidos } from "../contexts/PedidosContext";
+import { getStoredRestaurantePlano, hasPlanFeature } from "../utils/planRules";
 
 const DRAWER_WIDTH = 270;
 
 const Sidebar = () => {
   const { pathname } = useLocation();
   const { pedidos } = usePedidos();
+  const [restaurantePlano, setRestaurantePlano] = React.useState(() => getStoredRestaurantePlano());
 
   const pedidosPendentes = pedidos.filter(
     (p) => p.status === "pago" || p.status === "em_producao"
   ).length;
 
+  React.useEffect(() => {
+    const syncPlan = () => setRestaurantePlano(getStoredRestaurantePlano());
+    window.addEventListener("storage", syncPlan);
+    window.addEventListener("movyo:auth-changed", syncPlan);
+    return () => {
+      window.removeEventListener("storage", syncPlan);
+      window.removeEventListener("movyo:auth-changed", syncPlan);
+    };
+  }, []);
+
+  const knownPlan = Boolean(restaurantePlano?.plano || restaurantePlano?.planoInfo?.codigo);
+  const can = (feature) => !knownPlan || hasPlanFeature(restaurantePlano, feature);
+
   const menu = [
-    { label: "Dashboard", icon: <HomeIcon />, path: "/dashboard", badge: pedidosPendentes },
+    { label: "Resumo", icon: <HomeIcon />, path: "/resumo" },
+    { label: "Operação", icon: <ViewKanbanRoundedIcon />, path: "/dashboard", badge: pedidosPendentes },
     { label: "Pedidos", icon: <ShoppingCartIcon />, path: "/pedidos" },
     { label: "Produtos", icon: <StoreIcon />, path: "/produtos" },
-    { label: "Estoque", icon: <Inventory2Icon />, path: "/estoque" },
+    { label: "Estoque", icon: <Inventory2Icon />, path: "/estoque", feature: "inventory" },
     { label: "Caixa", icon: <PointOfSaleIcon />, path: "/caixa" },
     { label: "Mesas", icon: <TableRestaurantIcon />, path: "/mesas" },
     { label: "Garçons", icon: <GroupIcon />, path: "/garcons" },
-    { label: "Motoristas", icon: <LocalShippingIcon />, path: "/motoristas" },
-    { label: "Frete", icon: <MapRoundedIcon />, path: "/fretes" },
+    { label: "Motoristas", icon: <LocalShippingIcon />, path: "/motoristas", feature: "driversApp" },
+    { label: "Frete", icon: <MapRoundedIcon />, path: "/fretes", feature: "delivery" },
+    { label: "Guia rápido", icon: <FactCheckRoundedIcon />, path: "/guia" },
     { label: "Configurações", icon: <SettingsIcon />, path: "/configuracoes" },
     { label: "Diagnóstico", icon: <MonitorHeartIcon />, path: "/diagnostico" },
-  ];
+  ].filter((item) => !item.feature || can(item.feature));
 
   return (
     <Drawer
@@ -128,9 +147,24 @@ const Sidebar = () => {
         />
       </Box>
 
-      <List sx={{ position: "relative", zIndex: 1, flexGrow: 1, pt: 1 }}>
+      <List
+        sx={{
+          position: "relative",
+          zIndex: 1,
+          flexGrow: 1,
+          minHeight: 0,
+          overflowY: "auto",
+          overflowX: "hidden",
+          pt: 1,
+          pr: 0.4,
+          "&::-webkit-scrollbar": { width: 5 },
+          "&::-webkit-scrollbar-thumb": { bgcolor: "rgba(255,255,255,.3)", borderRadius: 99 },
+        }}
+      >
         {menu.map(({ label, icon, path, badge }) => {
-          const active = pathname === path || (path === "/dashboard" && pathname === "/");
+          const active =
+            pathname === path ||
+            (path === "/dashboard" && (pathname === "/" || pathname === "/operacao"));
 
           return (
             <ListItem

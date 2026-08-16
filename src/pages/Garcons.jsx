@@ -1115,12 +1115,13 @@ export default function Garcons() {
 
       <Snackbar
         open={toast.open}
-        autoHideDuration={3500}
+        autoHideDuration={4500}
         onClose={() => setToast((p) => ({ ...p, open: false }))}
-        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        anchorOrigin={{ vertical: "top", horizontal: "right" }}
       >
         <Alert
           severity={toast.severity}
+          variant="filled"
           onClose={() => setToast((p) => ({ ...p, open: false }))}
           sx={{ fontWeight: 800 }}
         >

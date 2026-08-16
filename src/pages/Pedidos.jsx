@@ -73,6 +73,12 @@ import { usePedidos } from "../contexts/PedidosContext";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
 
+function authHeaders() {
+  const token = localStorage.getItem("_token") || localStorage.getItem("tokenRestaurante") || "";
+  const t = String(token || "").trim();
+  return t ? { Authorization: t.startsWith("Bearer ") ? t : `Bearer ${t}` } : {};
+}
+
 /* -----------------------
    Movyo theme (local)
 -------------------------*/
@@ -523,7 +529,18 @@ export default function Pedidos() {
   useEffect(() => {
     const buscarSessao = async () => {
       const sessao = await window.electron?.obterSessao?.();
-      if (sessao?.restauranteId) setRestauranteId(sessao.restauranteId);
+      if (sessao?.token) {
+        localStorage.setItem("_token", sessao.token);
+        localStorage.setItem("tokenRestaurante", sessao.token);
+      }
+      const id =
+        sessao?.restauranteId ||
+        sessao?.restaurante?._id ||
+        sessao?.restaurante?.id ||
+        localStorage.getItem("_id") ||
+        localStorage.getItem("restauranteId") ||
+        "";
+      if (id) setRestauranteId(id);
     };
     buscarSessao();
   }, []);
@@ -535,8 +552,8 @@ export default function Pedidos() {
       setCarregando(true);
 
       const [pedidosRes, entregadoresRes] = await Promise.all([
-        axios.get(`${API_URL}/api/pedidos/${restauranteId}`),
-        axios.get(`${API_URL}/api/entregadores/byRestaurante/${restauranteId}`),
+        axios.get(`${API_URL}/api/pedidos/${restauranteId}`, { headers: authHeaders() }),
+        axios.get(`${API_URL}/api/entregadores/byRestaurante/${restauranteId}`, { headers: authHeaders() }),
       ]);
 
       const listaPedidos = Array.isArray(pedidosRes.data)
@@ -562,6 +579,42 @@ export default function Pedidos() {
       setCarregando(false);
     }
   }, [restauranteId]);
+
+  const cancelarPedidoRelatorio = useCallback(async (pedido) => {
+    const id = pedido?._id || pedido?.id || pedido?.pedidoId;
+    if (!id) {
+      alert("Nao foi possivel identificar o pedido para cancelar.");
+      return;
+    }
+
+    const motivo = window.prompt("Motivo do cancelamento/devolucao:", "Cancelamento solicitado pelo cliente");
+    if (motivo === null) return;
+    if (!window.confirm("Cancelar este pedido e executar estorno quando aplicavel?")) return;
+
+    try {
+      const { data } = await axios.post(
+        `${API_URL}/api/pedidos/${id}/cancelar`,
+        {
+          motivo: motivo || "Cancelamento solicitado pelo cliente",
+          tipoCancelamento: "devolucao_cliente",
+          restauranteId,
+        },
+        { headers: authHeaders() }
+      );
+      if (data?.pedido) {
+        setPedidos((prev) => mergePedidos(prev, [normalizarPedidoRelatorio(data.pedido)]));
+        setLastUpdatedAt(new Date());
+      } else {
+        await fetchTudo();
+      }
+      const estorno = data?.estorno;
+      if (estorno?.status === "erro") {
+        alert(`Pedido cancelado, mas o estorno automatico falhou: ${estorno.erro || "verifique o Mercado Pago."}`);
+      }
+    } catch (err) {
+      alert(err?.response?.data?.message || err?.response?.data?.mensagem || "Nao foi possivel cancelar o pedido.");
+    }
+  }, [fetchTudo, restauranteId]);
 
   useEffect(() => {
     if (!restauranteId) return;
@@ -1703,6 +1756,22 @@ export default function Pedidos() {
                         </Stack>
 
                         <Stack direction="row" spacing={1.25} alignItems="center">
+                          {normalizarStatusPedido(pedido) !== "cancelado" ? (
+                            <Button
+                              size="small"
+                              color="error"
+                              variant="outlined"
+                              startIcon={<CancelIcon />}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                cancelarPedidoRelatorio(pedido);
+                              }}
+                              sx={{ borderRadius: 2, fontWeight: 900 }}
+                            >
+                              Cancelar
+                            </Button>
+                          ) : null}
                           <Typography sx={{ fontWeight: 950, color: movyo.primary }}>{brl(valor)}</Typography>
                           <Typography variant="caption" sx={{ color: movyo.muted, fontWeight: 800 }}>
                             {dayjs(getCreatedDate(pedido)).format("DD/MM/YYYY HH:mm")}

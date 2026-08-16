@@ -1,6 +1,6 @@
 {
-  "short_name": "Movyo Hub",
-  "name": "Movyo Hub Restaurante",
+  "short_name": "Movyo Food",
+  "name": "Movyo Food | Cardápio Digital",
   "icons": [
     {
       "src": "favicon.ico",
@@ -10,27 +10,17 @@
     {
       "src": "logo192.png",
       "type": "image/png",
-      "sizes": "192x192",
-      "purpose": "any maskable"
+      "sizes": "192x192"
     },
     {
       "src": "logo512.png",
       "type": "image/png",
-      "sizes": "512x512",
-      "purpose": "any maskable"
+      "sizes": "512x512"
     }
   ],
-  "start_url": "/",
-  "display": "standalone",
-  "theme_color": "#ff3b8a",
-  "background_color": "#0E0E10",
-  "description": "Painel Movyo para gestão de pedidos, mesas, delivery e integrações do restaurante.",
+  "start_url": "/p",
   "scope": "/",
-  "orientation": "portrait-primary",
-  "categories": [
-    "business",
-    "food",
-    "productivity"
-  ],
-  "lang": "pt-BR"
+  "display": "standalone",
+  "theme_color": "#ff7a3d",
+  "background_color": "#050816"
 }

@@ -14,6 +14,10 @@ dist
 dist-ssr
 *.local
 
+# Arquivos de backup/exportacao criados na raiz nao pertencem ao codigo-fonte.
+# ZIPs internos do servico de impressao continuam permitidos.
+/*.zip
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

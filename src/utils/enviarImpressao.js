@@ -14,6 +14,12 @@
 ========================================================= */
 
 import { io } from "socket.io-client";
+import {
+  PRINT_SERVICE_TOKEN,
+  detectItemPrintSector,
+  orderFinancialTotal,
+  orderItems,
+} from "../services/printProfiles";
 
 const PRINT_SERVICE_URL = "http://localhost:9100";
 
@@ -28,6 +34,28 @@ function safeText(v) {
   if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
   if (typeof v === "object") return String(v.nome || v.title || v.label || v.descricao || "");
   return "";
+}
+
+function normalizeNamedList(value) {
+  const list = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(/[;,/]/)
+      : value && typeof value === "object"
+        ? Object.values(value).flat()
+        : [];
+
+  const seen = new Set();
+  return list
+    .map((item) => safeText(item?.nome ?? item?.label ?? item?.title ?? item?.descricao ?? item))
+    .map((name) => name.trim())
+    .filter((name) => {
+      if (!name) return false;
+      const key = name.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 function onlyDigits(v) {
@@ -277,6 +305,13 @@ function normalizePedidoParaServico(pedido, opts = {}) {
     "";
 
   const tipoImpressao = safeText(opts?.tipoImpressao || "balcao"); // "cozinha" | "balcao"
+  const destinationId = safeText(opts?.destinationId || tipoImpressao);
+  const defaultViaLabels = {
+    cliente: "VIA DO CLIENTE",
+    financeiro: "VIA FINANCEIRO / RESTAURANTE",
+    cozinha: "VIA DA COZINHA",
+  };
+  const viaLabel = safeText(opts?.routeLabel || defaultViaLabels[destinationId] || "");
   const nomeRestaurante =
     safeText(opts?.nomeRestaurante) ||
     safeText(opts?.restauranteNome) ||
@@ -291,10 +326,9 @@ function normalizePedidoParaServico(pedido, opts = {}) {
   // itens: garantir sabores/observação existindo
   const itens = Array.isArray(pedido?.itens) ? pedido.itens : [];
   const itensNormalizados = itens.map((it) => {
-    const sabores =
-      Array.isArray(it?.saboresSelecionados) ? it.saboresSelecionados :
-      Array.isArray(it?.sabores) ? it.sabores :
-      [];
+    const sabores = normalizeNamedList(it?.saboresSelecionados).length
+      ? normalizeNamedList(it?.saboresSelecionados)
+      : normalizeNamedList(it?.sabores);
 
     const qtd = Number(it?.qtd ?? it?.quantidade ?? it?.quantity ?? 1) || 1;
     const precoUnitario = Number(it?.precoUnitario ?? it?.preco ?? it?.valorUnitario ?? it?.valor ?? it?.price ?? 0) || 0;
@@ -312,14 +346,23 @@ function normalizePedidoParaServico(pedido, opts = {}) {
       total: precoTotal,
       valorTotal: precoTotal,
       saboresSelecionados: sabores,
+      sabores,
+      maxSabores: Number(it?.maxSabores || it?.quantidadeSabores || 0) || undefined,
+      calculoPrecoPor: safeText(it?.calculoPrecoPor || ""),
+      setorImpressao: safeText(it?.setorImpressao || it?.printSector || detectItemPrintSector(it)),
       observacao: safeText(it?.observacao || it?.obs || it?.observacoes || ""),
     };
   });
 
-  // ✅ se for cozinha, filtra itens que não são de cozinha.
-  // Mas nunca manda comanda vazia: se o filtro zerar, envia todos para o plugin imprimir algo útil.
-  const filtradosCozinha = tipoImpressao === "cozinha" ? itensNormalizados.filter(isItemCozinha) : itensNormalizados;
-  const itensFiltrados = tipoImpressao === "cozinha" && filtradosCozinha.length === 0 ? itensNormalizados : filtradosCozinha;
+  const setoresPermitidos = Array.isArray(opts?.filterSetores)
+    ? new Set(opts.filterSetores.map(String))
+    : null;
+  const itensFiltrados = tipoImpressao === "cozinha"
+    ? itensNormalizados.filter((item) => {
+        if (setoresPermitidos?.size) return setoresPermitidos.has(detectItemPrintSector(item));
+        return isItemCozinha(item);
+      })
+    : itensNormalizados;
 
   return {
     ...pedido,
@@ -327,6 +370,8 @@ function normalizePedidoParaServico(pedido, opts = {}) {
     // ✅ pedido
     numeroPedido,
     tipoImpressao, // ✅ útil pro serviço/layout
+    destinationId,
+    viaLabel,
     nomeRestaurante,
     restauranteNome: nomeRestaurante,
     restaurantName: nomeRestaurante,
@@ -372,6 +417,7 @@ function getPrintSocket() {
 
   _socket = io(PRINT_SERVICE_URL, {
     transports: ["websocket"],
+    auth: { client: "movyo-desktop", token: PRINT_SERVICE_TOKEN },
     autoConnect: false,
     reconnection: true,
     reconnectionAttempts: 3,
@@ -387,7 +433,7 @@ function ensureConnected(socket) {
   if (!socket.connected) socket.connect();
 }
 
-function printWithService9100({ layout, nomeImpressora, modeloImpressora, dados, printSettings }, timeoutMs = 7000) {
+function printWithService9100({ layout, nomeImpressora, modeloImpressora, dados, printSettings, jobKey }, timeoutMs = 7000) {
   const socket = getPrintSocket();
 
   const payload = {
@@ -404,6 +450,7 @@ function printWithService9100({ layout, nomeImpressora, modeloImpressora, dados,
     data: dados,
     printSettings,
     settings: printSettings,
+    jobKey,
   };
 
   return new Promise((resolve, reject) => {
@@ -417,7 +464,6 @@ function printWithService9100({ layout, nomeImpressora, modeloImpressora, dados,
       socket.off("print-error", onErr);
       socket.off("connect_error", onConnErr);
       clearTimeout(t);
-      clearTimeout(okTimer);
     };
 
     const finishOk = (res = {}) => {
@@ -436,15 +482,11 @@ function printWithService9100({ layout, nomeImpressora, modeloImpressora, dados,
 
     const emitPrint = () => {
       try {
-        // Evento oficial do plugin Movyo. Mantém aliases para compatibilidade, mas sempre na porta 9100.
+        // Evento canônico: uma emissão e confirmação somente após o spooler aceitar o trabalho.
         socket.emit("imprimir-pedido", payload, (ack) => {
           if (ack?.ok || ack?.success) finishOk(ack);
           if (ack?.error || ack?.messageErro) finishErr(new Error(ack.error || ack.messageErro));
         });
-        socket.emit("print-pedido", payload);
-        socket.emit("imprimir", payload);
-        // Alguns plugins apenas executam e não retornam evento de sucesso. Nesse caso, considerar enviado.
-        okTimer = setTimeout(() => finishOk({ message: "enviado ao plugin 9100" }), 700);
       } catch (e) {
         finishErr(e);
       }
@@ -455,7 +497,6 @@ function printWithService9100({ layout, nomeImpressora, modeloImpressora, dados,
     const onErr = (payloadErr) => finishErr(new Error(payloadErr?.message || payloadErr?.error || "Erro ao imprimir no plugin 9100."));
     const onConnErr = () => finishErr(new Error("Não consegui conectar no plugin de impressão em http://localhost:9100."));
 
-    let okTimer;
     const t = setTimeout(() => finishErr(new Error("Timeout ao enviar para o plugin de impressão em http://localhost:9100.")), timeoutMs);
 
     socket.on("connect", onConnect);
@@ -470,7 +511,7 @@ function printWithService9100({ layout, nomeImpressora, modeloImpressora, dados,
   });
 }
 
-async function printWithPluginHTTP({ layout, nomeImpressora, modeloImpressora, dados, printSettings }, timeoutMs = 5000) {
+async function printWithPluginHTTP({ layout, nomeImpressora, modeloImpressora, dados, printSettings, jobKey }, timeoutMs = 5000) {
   const payload = {
     layout,
     nomeImpressora,
@@ -484,19 +525,12 @@ async function printWithPluginHTTP({ layout, nomeImpressora, modeloImpressora, d
     data: dados,
     printSettings,
     settings: printSettings,
+    jobKey,
   };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const endpoints = [
-    `${PRINT_SERVICE_URL}/imprimir-pedido`,
-    `${PRINT_SERVICE_URL}/imprimir`,
-    `${PRINT_SERVICE_URL}/print-pedido`,
-    `${PRINT_SERVICE_URL}/print`,
-    `${PRINT_SERVICE_URL}/api/imprimir-pedido`,
-    `${PRINT_SERVICE_URL}/api/imprimir`,
-    `${PRINT_SERVICE_URL}/api/print`,
-  ];
+  const endpoints = [`${PRINT_SERVICE_URL}/api/print`];
 
   let lastError = null;
   try {
@@ -504,7 +538,10 @@ async function printWithPluginHTTP({ layout, nomeImpressora, modeloImpressora, d
       try {
         const res = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Movyo-Print-Token": PRINT_SERVICE_TOKEN,
+          },
           body: JSON.stringify(payload),
           signal: controller.signal,
         });
@@ -558,12 +595,11 @@ function escapeHtml(str) {
 function getResumoItemLinhas(item) {
   const linhas = [];
 
-  const sabores =
-    Array.isArray(item?.saboresSelecionados) ? item.saboresSelecionados :
-    Array.isArray(item?.sabores) ? item.sabores :
-    [];
+  const sabores = normalizeNamedList(item?.saboresSelecionados).length
+    ? normalizeNamedList(item?.saboresSelecionados)
+    : normalizeNamedList(item?.sabores);
 
-  if (sabores.length) linhas.push(`Sabores: ${sabores.join(", ")}`);
+  if (sabores.length) linhas.push(`Sabores (${sabores.length}): ${sabores.join(" / ")}`);
 
   // ✅ observação do item (sempre mostra)
   if (safeText(item?.observacao)) linhas.push(`Obs: ${safeText(item.observacao)}`);
@@ -589,6 +625,9 @@ function buildTicketHTML(pedido, ctx = {}, ps = {}, opts = {}) {
   const observacaoPedido = safeText(pedido?.observacao || pedido?.obs || "");
   const formaPagamento = getFormaPagamentoLabel(pedido);
   const vendedorNome = getVendedorNome(pedido);
+  const origem = safeText(pedido?.origem || pedido?.marketplace || pedido?.canalVenda).toLowerCase();
+  const isIfood = origem === "ifood";
+  const deliveryProvider = safeText(pedido?.deliveryProvider || pedido?.externalPayload?.order?.delivery?.deliveredBy).toUpperCase();
 
   const itens0 = Array.isArray(pedido?.itens) ? pedido.itens : [];
   const itens = isCozinha ? itens0.filter(isItemCozinha) : itens0;
@@ -640,6 +679,7 @@ function buildTicketHTML(pedido, ctx = {}, ps = {}, opts = {}) {
       <div style="font-size:18px;font-weight:900;">${escapeHtml(nomeRestaurante)}</div>
       ${restauranteTelefone ? `<div style="color:#555;font-size:12px;">${escapeHtml(restauranteTelefone)}</div>` : ""}
       <div style="margin-top:8px;font-weight:900;font-size:18px;">PEDIDO #${escapeHtml(pedidoCode(pedido))}</div>
+      ${isIfood ? `<div style="display:inline-block;padding:6px 14px;background:#ea1d2c;color:#fff;font-weight:900;font-size:18px;margin-top:8px;">*** IFOOD ***</div><div style="font-size:12px;font-weight:900;margin-top:5px;">${deliveryProvider === "IFOOD" ? "ENTREGA IFOOD" : deliveryProvider === "MERCHANT" ? "ENTREGA DA LOJA" : "PEDIDO IFOOD"}</div>` : ""}
       ${tagHtml}
     </div>
 
@@ -651,6 +691,9 @@ function buildTicketHTML(pedido, ctx = {}, ps = {}, opts = {}) {
       ${contactLine}
       ${enderecoLinha ? `<div style="color:#555;font-size:12px;">${escapeHtml(enderecoLinha)}</div>` : ""}
       ${referencia ? `<div style="color:#555;font-size:12px;">Ref: ${escapeHtml(referencia)}</div>` : ""}
+      ${isIfood && pedido?.pickupCode ? `<div style="font-weight:900;font-size:13px;">Código de coleta: ${escapeHtml(pedido.pickupCode)}</div>` : ""}
+      ${isIfood && pedido?.deliveryLocalizer ? `<div style="font-weight:900;font-size:13px;">Localizador: ${escapeHtml(pedido.deliveryLocalizer)}</div>` : ""}
+      ${isIfood && pedido?.deliveryObservations ? `<div style="margin-top:6px;font-size:12px;"><b>Obs. entrega iFood:</b> ${escapeHtml(pedido.deliveryObservations)}</div>` : ""}
     </div>
 
     <div style="border-top:1px dashed #999;margin:10px 0;"></div>
@@ -658,6 +701,8 @@ function buildTicketHTML(pedido, ctx = {}, ps = {}, opts = {}) {
     <div>
       <div style="font-weight:900;font-size:13px;margin-bottom:6px;">PAGAMENTO</div>
       <div style="font-size:13px;"><b>Forma:</b> ${escapeHtml(formaPagamento)}</div>
+      ${pedido?.pagamento?.brand ? `<div style="font-size:13px;"><b>Bandeira:</b> ${escapeHtml(pedido.pagamento.brand)}</div>` : ""}
+      ${Number(pedido?.pagamento?.changeFor || 0) > 0 ? `<div style="font-size:13px;"><b>Troco para:</b> ${escapeHtml(formatBRL(pedido.pagamento.changeFor))}</div>` : ""}
       ${vendedorNome ? `<div style="font-size:13px;"><b>Vendedor:</b> ${escapeHtml(vendedorNome)}</div>` : ""}
     </div>
 
@@ -726,30 +771,53 @@ export async function enviarParaImpressao(pedido, ctx = {}) {
   // ✅ aqui é o ponto: envia normalizado pro serviço
   const dados = normalizePedidoParaServico(pedido, {
     tipoImpressao,
+    destinationId: ctx.destinationId,
+    routeLabel: ctx.routeLabel,
     nomeRestaurante,
     restauranteNome: nomeRestaurante,
     restaurantName: nomeRestaurante,
+    filterSetores: ctx.filterSetores,
   });
-
-  const pluginOnly = !!ctx.pluginOnly;
 
   // Serviço/plugin 9100 é a ÚNICA saída de impressão.
   // Não usa mais fallback do Windows/Electron para evitar abrir janela/polling.
   if (!nomeImpressora) throw new Error("Impressora não selecionada nas configurações.");
-  if (!modeloImpressora) throw new Error("Marca/modelo não selecionado nas configurações.");
+  if (!orderItems(dados).length) throw new Error("Impressão bloqueada: o pedido ainda não possui itens válidos.");
+  if (tipoImpressao !== "cozinha" && orderFinancialTotal(dados) <= 0) {
+    throw new Error("Impressão bloqueada: o pedido ainda não possui valores válidos.");
+  }
 
   const copies = clampInt(printSettings.copies, 1, 10, 1);
   const results = [];
+  const baseJobKey = safeText(
+    ctx.jobKey
+      || `${pedidoCode(pedido)}::${ctx.destinationId || tipoImpressao}::${ctx.printRevision || "v1"}`
+  );
 
   for (let via = 1; via <= copies; via += 1) {
     const dadosVia = { ...dados, viaAtual: via, totalVias: copies };
     const printSettingsVia = { ...printSettings, copies, viaAtual: via, totalVias: copies };
+    const jobKey = `${baseJobKey}::via-${via}`;
 
     try {
-      results.push(await printWithService9100({ layout, nomeImpressora, modeloImpressora, dados: dadosVia, printSettings: printSettingsVia }, 8000));
+      results.push(await printWithService9100({
+        layout,
+        nomeImpressora,
+        modeloImpressora: modeloImpressora || "Generica ESC/POS",
+        dados: dadosVia,
+        printSettings: printSettingsVia,
+        jobKey,
+      }, 12000));
     } catch (err) {
       console.warn("🖨️ Socket do plugin 9100 falhou, tentando HTTP do mesmo plugin:", err?.message || err);
-      results.push(await printWithPluginHTTP({ layout, nomeImpressora, modeloImpressora, dados: dadosVia, printSettings: printSettingsVia }, 5000));
+      results.push(await printWithPluginHTTP({
+        layout,
+        nomeImpressora,
+        modeloImpressora: modeloImpressora || "Generica ESC/POS",
+        dados: dadosVia,
+        printSettings: printSettingsVia,
+        jobKey,
+      }, 12000));
     }
   }
 

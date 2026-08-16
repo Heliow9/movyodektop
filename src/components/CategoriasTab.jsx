@@ -38,6 +38,15 @@ const TIPO_CATEGORIA = {
   PIZZA: "pizza",
   PIZZA_DUAS: "pizza_duas",
 };
+const PRINT_SECTORS = [
+  ["auto", "Automático (recomendado)"],
+  ["pizzaria", "Pizzaria / forno"],
+  ["chapa", "Chapa / lanches"],
+  ["cozinha", "Cozinha geral"],
+  ["bar", "Bar / bebidas"],
+  ["sobremesa", "Sobremesas"],
+  ["nenhum", "Não imprimir"],
+];
 
 export default function CategoriasTab({ handleSnackbar }) {
   const restauranteId = localStorage.getItem("_id");
@@ -59,6 +68,7 @@ export default function CategoriasTab({ handleSnackbar }) {
     tiposExtras: [],
     pizzaMultisabor: false,
     calculoPrecoPor: "maior",
+    setorImpressao: "auto",
   });
 
   const [novoTipoExtra, setNovoTipoExtra] = useState({
@@ -105,6 +115,7 @@ export default function CategoriasTab({ handleSnackbar }) {
         ...prev,
         pizzaMultisabor: true,
         permiteSabores: true,
+        setorImpressao: prev.setorImpressao === "auto" ? "pizzaria" : prev.setorImpressao,
         tiposExtras: (prev.tiposExtras || []).filter(
           (t) => String(t?.nome || "").trim().toLowerCase() !== "sabores"
         ),
@@ -117,6 +128,7 @@ export default function CategoriasTab({ handleSnackbar }) {
         ...prev,
         pizzaMultisabor: false,
         permiteSabores: true,
+        setorImpressao: prev.setorImpressao === "auto" ? "pizzaria" : prev.setorImpressao,
       }));
       return;
     }
@@ -162,6 +174,7 @@ export default function CategoriasTab({ handleSnackbar }) {
         tiposExtras: [],
         pizzaMultisabor: false,
         calculoPrecoPor: "maior",
+        setorImpressao: "auto",
       });
 
       setNovoTipoExtra({
@@ -453,6 +466,19 @@ export default function CategoriasTab({ handleSnackbar }) {
               <MenuItem value={TIPO_CATEGORIA.SIMPLES}>Produto simples</MenuItem>
               <MenuItem value={TIPO_CATEGORIA.PIZZA}>Pizza tradicional</MenuItem>
               <MenuItem value={TIPO_CATEGORIA.PIZZA_DUAS}>Pizza 2 sabores</MenuItem>
+            </TextField>
+          </Grid>
+
+          <Grid item xs={12} sm={6}>
+            <TextField
+              label="Destino de produção padrão"
+              select
+              fullWidth
+              value={novaCategoria.setorImpressao || "auto"}
+              onChange={(e) => setNovaCategoria({ ...novaCategoria, setorImpressao: e.target.value })}
+              helperText="Os produtos podem sobrescrever este destino individualmente."
+            >
+              {PRINT_SECTORS.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
             </TextField>
           </Grid>
 
@@ -757,6 +783,17 @@ export default function CategoriasTab({ handleSnackbar }) {
                       <MenuItem value="media">Média</MenuItem>
                     </TextField>
                   </Grid>
+                  <Grid item xs={12} sm={4}>
+                    <TextField
+                      label="Destino de produção"
+                      select
+                      fullWidth
+                      value={categoriaEditada.setorImpressao || "auto"}
+                      onChange={(e) => setCategoriaEditada({ ...categoriaEditada, setorImpressao: e.target.value })}
+                    >
+                      {PRINT_SECTORS.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+                    </TextField>
+                  </Grid>
                 </Grid>
 
                 <Box sx={{ mt: 1, display: "flex", gap: 1 }}>
@@ -850,6 +887,7 @@ export default function CategoriasTab({ handleSnackbar }) {
                     cat.pizzaMultisabor && `Multisabor (${cat.maxSabores || 2})`,
                     cat.permiteBordas && "Bordas",
                     cat.permiteAdicionais && "Adicionais",
+                    `Produção: ${PRINT_SECTORS.find(([value]) => value === (cat.setorImpressao || "auto"))?.[1] || "Automático"}`,
                     ...(cat.tiposExtras?.map((t) => {
                       if (t.tipoSelecion === "multiplo") {
                         return `${t.nome} (min ${t.minimoSelecionados || 0} / max ${t.maximoSelecionados || 1})`;

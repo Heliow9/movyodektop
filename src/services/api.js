@@ -1,8 +1,13 @@
 import axios from "axios";
 import { getAuthBlockMessageFromError } from "../utils/licenseGuard";
 
-export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
+export const API_URL = import.meta.env.VITE_API_URL || "https://api.movyo.delivery";
 export const ACCESS_BLOCK_EVENT = "movyo:access-blocked";
+export const AUTH_EXPIRED_EVENT = "movyo:auth-expired";
+
+const REFRESH_TOKEN_KEY = "_refreshToken";
+const refreshApi = axios.create({ timeout: 20000 });
+let refreshPromise = null;
 
 
 function getStoredToken() {
@@ -10,15 +15,133 @@ function getStoredToken() {
   return String(window.localStorage?.getItem('_token') || window.localStorage?.getItem('tokenRestaurante') || '').trim();
 }
 
+function getStoredRefreshToken() {
+  if (typeof window === "undefined") return "";
+  return String(window.localStorage?.getItem(REFRESH_TOKEN_KEY) || "").trim();
+}
+
+function isAuthenticationRequest(config) {
+  const url = String(config?.url || "");
+  return url.includes("/api/restaurantes/login") ||
+    url.includes("/api/restaurantes/refresh") ||
+    url.includes("/api/garcons/login");
+}
+
+async function persistRenewedSession(token, refreshToken) {
+  localStorage.setItem("_token", token);
+  localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+
+  try {
+    const current = await window.electron?.obterSessao?.();
+    const restauranteId = current?.restauranteId || localStorage.getItem("_id") || "";
+    if (restauranteId) {
+      await window.electron?.salvarSessao?.({
+        ...(current || {}),
+        token,
+        refreshToken,
+        restauranteId,
+      });
+    }
+  } catch (error) {
+    console.warn("Nao foi possivel persistir a sessao renovada no Electron:", error?.message || error);
+  }
+
+  window.dispatchEvent(new Event("movyo:auth-changed"));
+}
+
+async function requestRenewedSession(payload) {
+  const response = await refreshApi.post(`${API_URL}/api/restaurantes/refresh`, payload, {
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+  });
+  const nextToken = String(response?.data?.token || "").trim();
+  const nextRefreshToken = String(response?.data?.refreshToken || "").trim();
+  if (!nextToken || !nextRefreshToken) {
+    const error = new Error("A API nao retornou a sessao renovada completa.");
+    error.code = "MOVYO_REFRESH_UNAVAILABLE";
+    throw error;
+  }
+
+  await persistRenewedSession(nextToken, nextRefreshToken);
+  return nextToken;
+}
+
+async function expireStoredSession() {
+  ["_token", REFRESH_TOKEN_KEY, "_id", "tokenRestaurante", "token", "restauranteToken"].forEach(
+    (key) => localStorage.removeItem(key)
+  );
+  sessionStorage.setItem("movyoLoginMessage", "Sua sessao expirou. Entre novamente para continuar.");
+  try { await window.electron?.limparSessao?.(); } catch {}
+  window.dispatchEvent(new Event("movyo:auth-changed"));
+  window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+}
+
+async function renewAccessToken() {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    const refreshToken = getStoredRefreshToken();
+    if (!refreshToken) {
+      const error = new Error("Refresh token ausente.");
+      error.code = "MOVYO_REFRESH_UNAVAILABLE";
+      throw error;
+    }
+
+    return requestRenewedSession({ refreshToken });
+  })();
+
+  try {
+    return await refreshPromise;
+  } finally {
+    refreshPromise = null;
+  }
+}
+
+// Migra uma sessao criada por versoes antigas, que ainda nao possuia refresh token.
+// O access token precisa continuar valido para que a API autorize esta primeira emissao.
+export async function ensureRefreshSession() {
+  if (getStoredRefreshToken()) return true;
+  const token = getStoredToken();
+  if (!token) return false;
+
+  if (!refreshPromise) refreshPromise = requestRenewedSession({ token });
+  try {
+    await refreshPromise;
+    return true;
+  } catch (error) {
+    console.warn("Nao foi possivel migrar a sessao antiga para renovacao automatica:", error?.message || error);
+    return false;
+  } finally {
+    refreshPromise = null;
+  }
+}
+
 function attachAuthInterceptor(instance) {
   if (!instance?.interceptors?.request || instance.__movyoAuthAttached) return instance;
   Object.defineProperty(instance, '__movyoAuthAttached', { value:true, enumerable:false });
   instance.interceptors.request.use((config) => {
     const token = getStoredToken();
+    const requestUrl = String(config?.url || "");
+    const isPublicLogin =
+      requestUrl.includes("/api/restaurantes/login") ||
+      requestUrl.includes("/api/garcons/login");
+
     if (token && !config.headers?.Authorization) {
-      config.headers = { ...(config.headers || {}), Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}` };
+      config.headers = {
+        ...(config.headers || {}),
+        Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}`,
+      };
     }
-    config.headers = { ...(config.headers || {}), 'X-Movyo-Client':'desktop', 'X-Movyo-Version': window.electron?.appVersion || 'web' };
+
+    // Login precisa permanecer uma requisição pública simples. Headers próprios
+    // geram preflight CORS e podem bloquear o acesso antes mesmo de chegar à API.
+    if (!isPublicLogin) {
+      config.headers = {
+        ...(config.headers || {}),
+        "X-Movyo-Client": "desktop",
+        "X-Movyo-Version": window.electron?.appVersion || "web",
+      };
+    }
+
     return config;
   });
   return instance;
@@ -56,7 +179,42 @@ export function attachAccessGuardInterceptor(instance) {
 
   instance.interceptors.response.use(
     (response) => response,
-    (error) => {
+    async (error) => {
+      const status = error?.response?.status;
+      const originalRequest = error?.config;
+      const hasSession = Boolean(getStoredToken());
+
+      if (
+        status === 401 &&
+        hasSession &&
+        originalRequest &&
+        !originalRequest.__movyoRefreshRetry &&
+        !isAuthenticationRequest(originalRequest)
+      ) {
+        originalRequest.__movyoRefreshRetry = true;
+        try {
+          const nextToken = await renewAccessToken();
+          originalRequest.headers = {
+            ...(originalRequest.headers || {}),
+            Authorization: `Bearer ${nextToken}`,
+          };
+          return instance.request(originalRequest);
+        } catch (refreshError) {
+          const blockMessage = getAuthBlockMessageFromError(refreshError);
+          if (blockMessage) {
+            emitAccessBlock(blockMessage);
+            return Promise.reject(refreshError);
+          }
+
+          const refreshStatus = refreshError?.response?.status;
+          const mustLoginAgain =
+            refreshError?.code === "MOVYO_REFRESH_UNAVAILABLE" ||
+            [400, 401, 403].includes(refreshStatus);
+          if (mustLoginAgain) await expireStoredSession();
+          return Promise.reject(refreshError);
+        }
+      }
+
       const message = getAuthBlockMessageFromError(error);
       if (message) emitAccessBlock(message);
       return Promise.reject(error);
@@ -71,11 +229,11 @@ attachAuthInterceptor(axios);
 attachAccessGuardInterceptor(axios);
 
 export const api = attachAccessGuardInterceptor(attachAuthInterceptor(
-  axios.create({ baseURL: API_URL, timeout: 20000 })
+  axios.create({ baseURL: API_URL, timeout: 45000 })
 ));
 
 // Pedidos
-export const fetchPedidos = (restauranteId) => api.get(`/api/pedidos/${restauranteId}`);
+export const fetchPedidos = (restauranteId, params = {}) => api.get(`/api/pedidos/${restauranteId}`, { params });
 export const atualizarStatusPedido = (id, novoStatus) =>
   api.put(`/api/pedidos/status/${id}`, { novoStatus });
 
@@ -100,7 +258,9 @@ export const excluirEntregador = (id) =>
 
 // Caixa
 export const fetchCaixaAtual = (restauranteId) =>
-  api.get(`/api/caixa/${restauranteId}/atual`);
+  // recalc=1 evita reutilizar por alguns segundos o resumo de um caixa anterior
+  // após fechamento/abertura ou pagamento recém-confirmado.
+  api.get(`/api/caixa/${restauranteId}/atual`, { params: { recalc: 1 } });
 export const fetchOperadoresCaixa = (restauranteId) =>
   api.get(`/api/caixa/${restauranteId}/operadores`);
 export const salvarOperadorCaixa = (restauranteId, payload, operadorId) =>
@@ -117,3 +277,5 @@ export const movimentarCaixa = (restauranteId, payload) =>
   api.post(`/api/caixa/${restauranteId}/movimento`, payload);
 export const fetchRelatorioCaixa = (restauranteId, params) =>
   api.get(`/api/caixa/${restauranteId}/relatorios`, { params });
+export const fetchResumoOperacao = (restauranteId, params) =>
+  api.get(`/api/resumo/${restauranteId}`, { params });

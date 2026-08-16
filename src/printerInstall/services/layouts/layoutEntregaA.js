@@ -10,6 +10,8 @@ const ALIGN_CENTER = ESC + "a" + "\x01";
 const ALIGN_RIGHT = ESC + "a" + "\x02";
 const TEXT_NORMAL = ESC + "!" + "\x00";
 const TEXT_DOUBLE = ESC + "!" + "\x30";
+const BOLD_ON = ESC + "E" + "\x01";
+const BOLD_OFF = ESC + "E" + "\x00";
 const CUT_FULL = GS + "V" + "\x00";
 const CUT_PARTIAL = GS + "V" + "\x01";
 
@@ -192,6 +194,17 @@ function getExtraPrice(extra) {
   return Number.isFinite(n) && n !== 0 ? moneyBR(n) : null;
 }
 
+function collectSabores(item = {}) {
+  const out = [];
+  [item.saboresSelecionados, item.sabores].forEach((list) => {
+    normalizeExtrasList(list).forEach((extra) => {
+      const name = getExtraName(extra);
+      if (name) out.push(name);
+    });
+  });
+  return Array.from(new Set(out));
+}
+
 function collectExtras(item = {}) {
   const lists = [
     item.adicionais,
@@ -204,8 +217,6 @@ function collectExtras(item = {}) {
     item.personalizacoes,
     item.modificadores,
     item.extras,
-    item.saboresSelecionados,
-    item.sabores,
   ];
 
   const out = [];
@@ -223,14 +234,19 @@ function collectExtras(item = {}) {
 
 module.exports = function gerarTextoEntregaA(dados, printSettings = {}) {
   const columns = Number(printSettings?.columns) || 48;
-  const feedLines = Number(printSettings?.feedLines ?? 3) || 3;
+  const feedLines = Number.isFinite(Number(printSettings?.feedLines)) ? Number(printSettings.feedLines) : 3;
   const cutMode = printSettings?.cutMode || "full";
   const encoding = (printSettings?.encoding || "win1252").toLowerCase();
 
   const numeroPedido = getNumeroPedido(dados);
   const formaPagamento = getFormaPagamento(dados);
   const statusPagamento = getStatusPagamento(dados);
+  const paymentBrand = firstValue(dados?.pagamento?.brand);
+  const changeFor = Number(dados?.pagamento?.changeFor || 0);
   const vendedor = getVendedor(dados);
+  const origem = firstValue(dados?.origem, dados?.marketplace, dados?.canalVenda).toLowerCase();
+  const isIfood = origem === "ifood";
+  const deliveryProvider = firstValue(dados?.deliveryProvider, dados?.externalPayload?.order?.delivery?.deliveredBy).toUpperCase();
 
   const rua = firstValue(dados?.enderecoRua, dados?.enderecoCliente, dados?.endereco, dados?.rua) || "---";
   const numCasa = firstValue(dados?.enderecoNumero, dados?.residenciaNumero, dados?.numeroCasa);
@@ -242,6 +258,13 @@ module.exports = function gerarTextoEntregaA(dados, printSettings = {}) {
   let texto = "";
   wrapText(getRestaurantName(dados, printSettings), columns).forEach((l) => (texto += ALIGN_CENTER + TEXT_DOUBLE + l + LF));
   texto += TEXT_NORMAL + ALIGN_CENTER + `PEDIDO #${numeroPedido}` + LF;
+  if (isIfood) {
+    texto += TEXT_DOUBLE + BOLD_ON + "*** IFOOD ***" + BOLD_OFF + TEXT_NORMAL + LF;
+    texto += BOLD_ON + (deliveryProvider === "IFOOD" ? "ENTREGA IFOOD" : deliveryProvider === "MERCHANT" ? "ENTREGA DA LOJA" : "PEDIDO IFOOD") + BOLD_OFF + LF;
+    if (String(dados?.externalOrderTiming || "").toUpperCase() === "SCHEDULED" && dados?.scheduledTo) texto += BOLD_ON + `AGENDADO: ${moment(dados.scheduledTo).format("DD/MM HH:mm")}` + BOLD_OFF + LF;
+  }
+  const viaLabel = firstValue(dados?.viaLabel);
+  if (viaLabel) texto += BOLD_ON + viaLabel + BOLD_OFF + LF;
   texto += ALIGN_CENTER + moment().format("DD/MM/YYYY HH:mm") + LF;
   texto += "-".repeat(columns) + LF;
 
@@ -251,13 +274,21 @@ module.exports = function gerarTextoEntregaA(dados, printSettings = {}) {
   if (telefone) texto += `Telefone: ${telefone}` + LF;
   if (formaPagamento) texto += `Pagamento: ${labelize(formaPagamento)}` + LF;
   if (statusPagamento) texto += `Status pag.: ${labelize(statusPagamento)}` + LF;
+  if (paymentBrand) texto += `Bandeira: ${paymentBrand}` + LF;
+  if (changeFor > 0) texto += `Troco para: R$ ${changeFor.toFixed(2).replace(".", ",")}` + LF;
   if (vendedor) texto += `Vendedor: ${vendedor}` + LF;
+  if (isIfood && dados?.pickupCode) texto += BOLD_ON + `Codigo de coleta: ${dados.pickupCode}` + BOLD_OFF + LF;
+  if (isIfood && dados?.deliveryLocalizer) texto += BOLD_ON + `Localizador: ${dados.deliveryLocalizer}` + BOLD_OFF + LF;
 
   const enderecoCompleto = numCasa ? `${rua}, ${numCasa}` : rua;
   if (enderecoCompleto && enderecoCompleto !== "---") texto += `Endereço: ${enderecoCompleto}` + LF;
   if (bairro) texto += `Bairro: ${bairro}` + LF;
   if (complemento) texto += `Complemento: ${complemento}` + LF;
   if (referencia) texto += `Referência: ${referencia}` + LF;
+  if (dados?.deliveryObservations) {
+    texto += BOLD_ON + "OBS. ENTREGA IFOOD:" + BOLD_OFF + LF;
+    wrapText(dados.deliveryObservations, columns).forEach((l) => (texto += l + LF));
+  }
 
   if (observacaoPedido) {
     texto += "-".repeat(columns) + LF;
@@ -275,6 +306,11 @@ module.exports = function gerarTextoEntregaA(dados, printSettings = {}) {
     const qtd = safeStr(item?.qtd ?? item?.quantidade ?? 1, "1");
     const precoNum = item?.precoTotal ?? item?.valorTotal ?? item?.subtotal ?? item?.preco ?? item?.precoUnitario ?? item?.valor ?? 0;
     texto += formatarLinha(`${qtd}x ${nomeItem}`, moneyBR(precoNum), columns);
+
+    const sabores = collectSabores(item);
+    if (sabores.length) {
+      wrapText(`  Sabores (${sabores.length}): ${sabores.join(" / ")}`, columns).forEach((l) => (texto += l + LF));
+    }
 
     collectExtras(item).forEach((extra) => {
       if (extra.price) texto += formatarLinha(`  + ${extra.text}`, extra.price, columns);

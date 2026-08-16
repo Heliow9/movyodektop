@@ -208,7 +208,84 @@ export function getRestauranteAccessBlockMessage(restaurante, now = new Date()) 
   return null;
 }
 
+export function getRestauranteAccessBlockInfo(restaurante, now = new Date()) {
+  if (!restaurante || typeof restaurante !== "object") return null;
+  if (isRestauranteBloqueado(restaurante)) {
+    return { code: "RESTAURANTE_BLOQUEADO", message: RESTAURANTE_BLOQUEADO_MSG, reason: "blocked" };
+  }
+  if (isLicencaVencida(restaurante, now)) {
+    return {
+      code: "LICENCA_VENCIDA",
+      message: LICENCA_VENCIDA_MSG,
+      reason: "expired",
+      restauranteId: restaurante?._id || restaurante?.id || restaurante?.restauranteId || restaurante?.assinaturaCobranca?.restauranteId || null,
+      assinaturaCobranca: restaurante?.assinaturaCobranca || null,
+    };
+  }
+  return null;
+}
+
+export function getAuthBlockInfoFromError(error) {
+  const data = error?.response?.data || {};
+  const rawMessage =
+    data?.message || data?.mensagem || data?.error || data?.erro || error?.message || "";
+  const message = text(rawMessage);
+  const code = String(data?.code || data?.codigo || "").trim().toUpperCase();
+
+  if (code === "LICENCA_VENCIDA") {
+    return {
+      code,
+      message: LICENCA_VENCIDA_MSG,
+      reason: "expired",
+      restauranteId: data?.restauranteId || data?.assinaturaCobranca?.restauranteId || null,
+      assinaturaCobranca: data?.assinaturaCobranca || null,
+    };
+  }
+  if (code === "RESTAURANTE_BLOQUEADO") {
+    return { code, message: RESTAURANTE_BLOQUEADO_MSG, reason: "blocked" };
+  }
+
+  const mentionsLicense = [
+    "licenca",
+    "assinatura",
+    "plano",
+    "mensalidade",
+    "subscription",
+    "trial",
+  ].some((word) => message.includes(word));
+  const mentionsExpiration = EXPIRED_WORDS.some((word) => message.includes(word));
+
+  if (mentionsLicense && mentionsExpiration) {
+    return {
+      code: "LICENCA_VENCIDA",
+      message: LICENCA_VENCIDA_MSG,
+      reason: "expired",
+      restauranteId: data?.restauranteId || data?.assinaturaCobranca?.restauranteId || null,
+      assinaturaCobranca: data?.assinaturaCobranca || null,
+    };
+  }
+
+  const mentionsRestaurantAccount = [
+    "restaurante",
+    "estabelecimento",
+    "conta",
+    "cadastro",
+    "acesso",
+  ].some((word) => message.includes(word));
+  const mentionsBlockedState = BLOCKED_WORDS.some((word) => message.includes(word));
+
+  if (mentionsRestaurantAccount && mentionsBlockedState) {
+    return { code: "RESTAURANTE_BLOQUEADO", message: RESTAURANTE_BLOQUEADO_MSG, reason: "blocked" };
+  }
+
+  const restaurante = pickRestauranteFromPayload(data);
+  return getRestauranteAccessBlockInfo(restaurante);
+}
+
 export function getAuthBlockMessageFromError(error) {
+  const info = getAuthBlockInfoFromError(error);
+  if (info?.message) return info.message;
+
   const data = error?.response?.data || {};
   const rawMessage =
     data?.message || data?.mensagem || data?.error || data?.erro || error?.message || "";

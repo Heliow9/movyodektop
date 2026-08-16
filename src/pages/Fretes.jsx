@@ -24,6 +24,29 @@ import MapIcon from "@mui/icons-material/Map";
 import FretePorRaio from "../components/FreteporRaio";
 import FretePorArea from "../components/FreteporArea";
 
+const getAuthHeaders = () => {
+  const token = String(
+    localStorage.getItem("_token") ||
+      localStorage.getItem("tokenRestaurante") ||
+      ""
+  ).trim();
+
+  if (!token) return {};
+
+  return {
+    Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}`,
+  };
+};
+
+const readApiError = async (res, fallback) => {
+  try {
+    const data = await res.json();
+    return data?.message || data?.mensagem || data?.error || fallback;
+  } catch {
+    return fallback;
+  }
+};
+
 const Frete = () => {
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
   const restauranteId = localStorage.getItem("_id");
@@ -52,7 +75,9 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
     setErroLoad(null);
 
     try {
-      const res = await fetch(`${API_URL}/api/frete/dados/${restauranteId}`);
+      const res = await fetch(`${API_URL}/api/frete/dados/${restauranteId}`, {
+        headers: getAuthHeaders(),
+      });
 
       if (!res.ok) {
         console.warn("Nenhuma configuração de frete encontrada ainda.");
@@ -98,14 +123,22 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
   // Salva APENAS o frete por raio, sem mexer nas áreas
   const handleSalvarRaio = async () => {
     try {
-      await fetch(`${API_URL}/api/frete/area/${restauranteId}`, {
+      const res = await fetch(`${API_URL}/api/frete/area/${restauranteId}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({
           faixasRaio,
           tipo: "raio",
         }),
       });
+      if (!res.ok) {
+        throw new Error(
+          await readApiError(res, "Erro ao salvar frete por raio.")
+        );
+      }
+
+      await carregarFrete();
+
       setSnackbar({
         open: true,
         message: "Frete por raio salvo com sucesso!",
@@ -116,7 +149,7 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
       console.error("Erro ao salvar frete por raio:", err);
       setSnackbar({
         open: true,
-        message: "Erro ao salvar frete por raio.",
+        message: err.message || "Erro ao salvar frete por raio.",
         severity: "error",
       });
     }
@@ -303,12 +336,13 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
       {/* Snackbar global */}
       <Snackbar
         open={snackbar.open}
-        autoHideDuration={3000}
+        autoHideDuration={4500}
         onClose={handleSnackbarClose}
         anchorOrigin={{ vertical: "top", horizontal: "right" }}
       >
         <Alert
           severity={snackbar.severity}
+          variant="filled"
           onClose={handleSnackbarClose}
           sx={{ width: "100%" }}
         >

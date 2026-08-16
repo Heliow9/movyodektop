@@ -6,6 +6,7 @@ import CssBaseline from "@mui/material/CssBaseline";
 import Logo from "../src/assets/logo.png";
 import Login from "./pages/Login";
 import Home from "./pages/Home";
+import Resumo from "./pages/Resumo";
 import Whatsapp from "./pages/Whatsapp";
 import Pedidos from "./pages/Pedidos";
 import Produtos from "./pages/Produtos";
@@ -18,19 +19,23 @@ import Sidebar from "./components/SideBar";
 import Estoque from "./pages/Estoque";
 import Caixa from "./pages/Caixa";
 import Diagnostico from "./pages/Diagnostico";
+import GuiaOperacao from "./pages/GuiaOperacao";
 import UpdateManager from "./components/UpdateManager";
 import AccessBlockedScreen from "./components/AccessBlockedScreen";
+import PlanUpgradeScreen from "./components/PlanUpgradeScreen";
 import { saveValidLicense, getOfflineGrace, clearLicenseCache } from "./utils/offlineLicense";
 import { PedidosProvider } from "../src/contexts/PedidosContext";
 import GlobalPedidosSync from "./components/GlobalPedidosSync";
-import { ACCESS_BLOCK_EVENT, fetchMe } from "./services/api";
+import { ACCESS_BLOCK_EVENT, AUTH_EXPIRED_EVENT, ensureRefreshSession, fetchMe } from "./services/api";
 import {
   getAuthBlockMessageFromError,
   getRestauranteAccessBlockMessage,
   pickRestauranteFromPayload,
 } from "./utils/licenseGuard";
+import { getStoredRestaurantePlano, hasPlanFeature, saveStoredPlan } from "./utils/planRules";
 
 const TOKEN_KEY = "_token";
+const REFRESH_TOKEN_KEY = "_refreshToken";
 const RESTAURANTE_ID_KEY = "_id";
 const ACCESS_MESSAGE_KEY = "movyoAccessBlockMessage";
 const ACCESS_VALIDATION_INTERVAL_MS = 60_000;
@@ -44,10 +49,13 @@ function getStoredAuth() {
 
 function clearStoredAuth() {
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem(RESTAURANTE_ID_KEY);
   localStorage.removeItem("tokenRestaurante");
   localStorage.removeItem("token");
   localStorage.removeItem("restauranteToken");
+  localStorage.removeItem("movyoRestaurantePlano");
+  localStorage.removeItem("movyoPlanoInfo");
 }
 
 async function clearElectronAuth() {
@@ -147,14 +155,23 @@ function AuthRedirector({ authenticated }) {
   }
 
   if (authenticated && (location.pathname === "/" || location.pathname === "/login")) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/resumo" replace />;
   }
 
   return null;
 }
 
+function FeatureGate({ feature, restaurante, children }) {
+  const knownPlan = Boolean(restaurante?.plano || restaurante?.planoInfo?.codigo);
+  if (knownPlan && !hasPlanFeature(restaurante, feature)) {
+    return <PlanUpgradeScreen feature={feature} restaurante={restaurante} onBack={() => { window.location.hash = "#/dashboard"; }} />;
+  }
+  return children;
+}
+
 export default function App() {
   const [auth, setAuth] = useState(() => getStoredAuth());
+  const [currentRestaurant, setCurrentRestaurant] = useState(() => getStoredRestaurantePlano());
   const [blockedReason, setBlockedReason] = useState(() => sessionStorage.getItem(ACCESS_MESSAGE_KEY) || "");
   const [mostrandoSplash, setMostrandoSplash] = useState(true);
   const [splashMessage] = useState(
@@ -193,6 +210,7 @@ export default function App() {
       validationInFlightRef.current = true;
       try {
         const response = await fetchMe(authToValidate.token);
+        await ensureRefreshSession();
         const restaurante = restaurantFromMeResponse(response?.data);
         const blockMessage = getRestauranteAccessBlockMessage(restaurante);
 
@@ -202,6 +220,7 @@ export default function App() {
         }
 
         saveValidLicense(restaurante);
+        setCurrentRestaurant(saveStoredPlan(restaurante));
         sessionStorage.removeItem(ACCESS_MESSAGE_KEY);
         setBlockedReason("");
         return true;
@@ -238,6 +257,7 @@ export default function App() {
           if (sessao?.token && sessao?.restauranteId) {
             localStorage.setItem(TOKEN_KEY, sessao.token);
             localStorage.setItem(RESTAURANTE_ID_KEY, sessao.restauranteId);
+            if (sessao.refreshToken) localStorage.setItem(REFRESH_TOKEN_KEY, sessao.refreshToken);
             stored = { token: sessao.token, restauranteId: sessao.restauranteId };
           }
         }
@@ -278,6 +298,7 @@ export default function App() {
     const checkToken = () => {
       const stored = getStoredAuth();
       setAuth(stored);
+      setCurrentRestaurant(getStoredRestaurantePlano());
       if (!stored && window.location.hash !== "#/login") {
         window.location.hash = "#/login";
       }
@@ -302,6 +323,12 @@ export default function App() {
 
     window.addEventListener(ACCESS_BLOCK_EVENT, onAccessBlocked);
     return () => window.removeEventListener(ACCESS_BLOCK_EVENT, onAccessBlocked);
+  }, [forceLogout]);
+
+  useEffect(() => {
+    const onAuthExpired = () => forceLogout();
+    window.addEventListener(AUTH_EXPIRED_EVENT, onAuthExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onAuthExpired);
   }, [forceLogout]);
 
   useEffect(() => {
@@ -351,14 +378,29 @@ export default function App() {
         <Routes>
           <Route
             path="/login"
-            element={authenticated ? <Navigate to="/dashboard" replace /> : <Login />}
+            element={authenticated ? <Navigate to="/resumo" replace /> : <Login />}
+          />
+
+          <Route
+            path="/resumo"
+            element={
+              authenticated ? (
+                <Layout restaurante={currentRestaurant}>
+                  <PageErrorBoundary>
+                    <Resumo />
+                  </PageErrorBoundary>
+                </Layout>
+              ) : (
+                <Navigate to="/login" replace />
+              )
+            }
           />
 
           <Route
             path="/dashboard"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
                     <Home />
                   </PageErrorBoundary>
@@ -368,13 +410,16 @@ export default function App() {
               )
             }
           />
+          <Route path="/operacao" element={<Navigate to="/dashboard" replace />} />
           <Route
             path="/whatsapp"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
-                    <Whatsapp />
+                    <FeatureGate feature="whatsappBot" restaurante={currentRestaurant}>
+                      <Whatsapp />
+                    </FeatureGate>
                   </PageErrorBoundary>
                 </Layout>
               ) : (
@@ -386,7 +431,7 @@ export default function App() {
             path="/pedidos"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
                     <Pedidos />
                   </PageErrorBoundary>
@@ -400,7 +445,7 @@ export default function App() {
             path="/produtos"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
                     <Produtos />
                   </PageErrorBoundary>
@@ -414,9 +459,11 @@ export default function App() {
             path="/estoque"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
-                    <Estoque />
+                    <FeatureGate feature="inventory" restaurante={currentRestaurant}>
+                      <Estoque />
+                    </FeatureGate>
                   </PageErrorBoundary>
                 </Layout>
               ) : (
@@ -428,7 +475,7 @@ export default function App() {
             path="/caixa"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
                     <Caixa />
                   </PageErrorBoundary>
@@ -442,7 +489,7 @@ export default function App() {
             path="/mesas"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
                     <Mesas />
                   </PageErrorBoundary>
@@ -456,9 +503,11 @@ export default function App() {
             path="/fretes"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
-                    <Frete />
+                    <FeatureGate feature="delivery" restaurante={currentRestaurant}>
+                      <Frete />
+                    </FeatureGate>
                   </PageErrorBoundary>
                 </Layout>
               ) : (
@@ -470,7 +519,7 @@ export default function App() {
             path="/garcons"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
                     <Garcons />
                   </PageErrorBoundary>
@@ -484,9 +533,11 @@ export default function App() {
             path="/motoristas"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
-                    <Motoristas />
+                    <FeatureGate feature="driversApp" restaurante={currentRestaurant}>
+                      <Motoristas />
+                    </FeatureGate>
                   </PageErrorBoundary>
                 </Layout>
               ) : (
@@ -498,7 +549,7 @@ export default function App() {
             path="/configuracoes"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
                     <Configuracoes />
                   </PageErrorBoundary>
@@ -510,24 +561,40 @@ export default function App() {
           />
 
           <Route
+            path="/guia"
+            element={
+              authenticated ? (
+                <Layout restaurante={currentRestaurant}>
+                  <PageErrorBoundary><GuiaOperacao /></PageErrorBoundary>
+                </Layout>
+              ) : <Navigate to="/login" replace />
+            }
+          />
+
+          <Route
             path="/diagnostico"
             element={
               authenticated ? (
-                <Layout>
+                <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary><Diagnostico /></PageErrorBoundary>
                 </Layout>
               ) : <Navigate to="/login" replace />
             }
           />
 
-          <Route path="*" element={<Navigate to={authenticated ? "/dashboard" : "/login"} replace />} />
+          <Route path="*" element={<Navigate to={authenticated ? "/resumo" : "/login"} replace />} />
         </Routes>
       </Router>
     </PedidosProvider>
   );
 }
 
-function Layout({ children }) {
+function Layout({ children, restaurante }) {
+  const knownPlan = Boolean(restaurante?.plano || restaurante?.planoInfo?.codigo);
+  if (knownPlan && !hasPlanFeature(restaurante, "desktop")) {
+    return <PlanUpgradeScreen feature="desktop" restaurante={restaurante} />;
+  }
+
   return (
     <Box className="movyo-app-shell">
       <Sidebar />

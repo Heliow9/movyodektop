@@ -34,6 +34,7 @@ import {
   Tabs,
   Tab,
   Skeleton,
+  Alert,
 } from "@mui/material";
 
 import Dialog from "@mui/material/Dialog";
@@ -46,6 +47,7 @@ import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 
 import axios from "axios";
 import { attachAccessGuardInterceptor } from "../services/api";
+import ProdutoIaAssistente from "./ProdutoIaAssistente";
 
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -68,6 +70,9 @@ import UploadFileIcon from "@mui/icons-material/UploadFile";
 import StorefrontIcon from "@mui/icons-material/Storefront";
 import FilterAltIcon from "@mui/icons-material/FilterAlt";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import LocalPizzaRoundedIcon from "@mui/icons-material/LocalPizzaRounded";
+import SchoolRoundedIcon from "@mui/icons-material/SchoolRounded";
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
 const MOCK_IMAGE =
@@ -113,8 +118,6 @@ function normalizeUrl(u) {
 }
 
 const KEYWORDS_NAO_IMPRIMIR = [
-  "refrigerante", "refri", "coca", "guaraná", "fanta", "sprite", "água", "agua", "suco",
-  "cerveja", "drink", "vinho", "energético", "energetico", "lata", "600ml", "1l", "2l",
   "cupom", "taxa", "frete", "entrega", "troco", "embalagem", "sacola", "guardanapo",
   "talher", "canudo", "gelo",
 ];
@@ -128,6 +131,15 @@ const KEYWORDS_IMPRIMIR = [
 ];
 
 const SINAIS_COMIDA = ["com", "sem", "adicional", "borda", "sabor", "recheio"];
+const PRINT_SECTORS = [
+  { value: "auto", label: "Automático (recomendado)" },
+  { value: "pizzaria", label: "Pizzaria / forno" },
+  { value: "chapa", label: "Chapa / lanches" },
+  { value: "cozinha", label: "Cozinha geral" },
+  { value: "bar", label: "Bar / bebidas" },
+  { value: "sobremesa", label: "Sobremesas" },
+  { value: "nenhum", label: "Não imprimir" },
+];
 
 
 // -------- Impressão: sugestão inteligente --------
@@ -251,6 +263,7 @@ export default function ProdutosTab({ handleSnackbar }) {
   const [categorias, setCategorias] = useState([]);
   const [produtos, setProdutos] = useState([]);
   const [produtoDestaqueId, setProdutoDestaqueId] = useState(null);
+  const [produtoDuplicandoId, setProdutoDuplicandoId] = useState(null);
   const [impressaoUsuarioDefiniu, setImpressaoUsuarioDefiniu] = useState(false);
 
   const produtoRefs = useRef({});
@@ -303,13 +316,19 @@ export default function ProdutosTab({ handleSnackbar }) {
     adicionais: [],
     complementos: [],
     extras: {},
+    tipoItem: "comum",
+    maxSabores: 1,
+    calculoPrecoPor: "maior",
+    pizzaMultisabor: false,
     receita: "",
+    estoquePizza: { ativo: false, fracionarSabores: true, definicaoSabor: "pizza_inteira" },
     // ✅ NOVO
     destaque: false,
     // ✅ NOVO
     ativoVitrine: true,
     // ✅ NOVO
     imprimir: true,
+    setorImpressao: "auto",
 
 
   });
@@ -329,6 +348,17 @@ export default function ProdutosTab({ handleSnackbar }) {
   const [filtroTexto, setFiltroTexto] = useState("");
   const [filtroCategoria, setFiltroCategoria] = useState("todas");
   const [mostrarSomenteInativos, setMostrarSomenteInativos] = useState(false);
+  const [pizzaTutorialOpen, setPizzaTutorialOpen] = useState(false);
+
+  useEffect(() => {
+    const isMultiFlavorPizza =
+      produtoForm.tipoItem === "pizza" && Number(produtoForm.maxSabores || 1) > 1;
+    if (!isMultiFlavorPizza) return;
+    const tutorialKey = "movyo:pizza-estoque-tutorial-v1";
+    if (localStorage.getItem(tutorialKey) === "concluido") return;
+    setPizzaTutorialOpen(true);
+    localStorage.setItem(tutorialKey, "concluido");
+  }, [produtoForm.tipoItem, produtoForm.maxSabores]);
 
   // -------- Modal Imagens + Favoritas no BACKEND --------
   const [imgModalOpen, setImgModalOpen] = useState(false);
@@ -404,6 +434,16 @@ export default function ProdutosTab({ handleSnackbar }) {
     setImgResults([]);
     setImgTab(0);
     setImgQuery(produtoForm?.nome ? String(produtoForm.nome).slice(0, 60) : "");
+    setImgUrlInput("");
+    setImgModalOpen(true);
+    await fetchFavoritas(true);
+  };
+
+  const openImageModalWithQuery = async (query) => {
+    setImgError("");
+    setImgResults([]);
+    setImgTab(0);
+    setImgQuery(String(query || produtoForm?.nome || "").slice(0, 100));
     setImgUrlInput("");
     setImgModalOpen(true);
     await fetchFavoritas(true);
@@ -614,11 +654,17 @@ export default function ProdutosTab({ handleSnackbar }) {
       adicionais: [],
       complementos: [],
       extras: {},
+      tipoItem: "comum",
+      maxSabores: 1,
+      calculoPrecoPor: "maior",
+      pizzaMultisabor: false,
       receita: "",
+      estoquePizza: { ativo: false, fracionarSabores: true, definicaoSabor: "pizza_inteira" },
       // ✅ NOVO
       destaque: false,
       ativoVitrine: true,
       imprimir: true,
+      setorImpressao: "auto",
 
     });
 
@@ -642,6 +688,35 @@ export default function ProdutosTab({ handleSnackbar }) {
       return;
     }
 
+    const isPizzaMultisabor =
+      produtoForm.tipoItem === "pizza" && Number(produtoForm.maxSabores || 1) > 1;
+    const saboresSemReceita = (produtoForm.sabores || []).filter(
+      (sabor) => !(sabor.receitaId || sabor.receita)
+    );
+    const iniciouConfiguracaoEstoque = Boolean(
+      produtoForm.receita ||
+        (produtoForm.sabores || []).some((item) => item.receitaId || item.receita) ||
+        (produtoForm.bordas || []).some((item) => item.receitaId || item.receita) ||
+        (produtoForm.adicionais || []).some((item) => item.receitaId || item.receita) ||
+        (produtoForm.complementos || []).some((item) => item.receitaId || item.receita)
+    );
+
+    if (isPizzaMultisabor && iniciouConfiguracaoEstoque && !produtoForm.receita) {
+      handleSnackbar?.("Selecione a receita base da pizza para ativar o controle de estoque.", "warning");
+      return;
+    }
+    if (isPizzaMultisabor && iniciouConfiguracaoEstoque && !(produtoForm.sabores || []).length) {
+      handleSnackbar?.("Adicione os sabores da pizza e vincule suas receitas de estoque.", "warning");
+      return;
+    }
+    if (isPizzaMultisabor && iniciouConfiguracaoEstoque && saboresSemReceita.length) {
+      handleSnackbar?.(
+        `Vincule a receita de estoque para: ${saboresSemReceita.map((item) => item.nome || "sabor sem nome").join(", ")}.`,
+        "warning"
+      );
+      return;
+    }
+
     const precoBaseNumber = Number(String(produtoForm.precoBase || "").replace(",", "."));
 
     const imagemPreparada = await prepararImagemProduto(produtoForm.imagem || "");
@@ -653,6 +728,24 @@ export default function ProdutosTab({ handleSnackbar }) {
       restaurante: restauranteId,
       receita: produtoForm.receita ? produtoForm.receita : null,
       // ✅ garante boolean
+      tipoItem: produtoForm.tipoItem === "pizza" ? "pizza" : "comum",
+      tipo: produtoForm.tipoItem === "pizza" ? "pizza" : "comum",
+      maxSabores: produtoForm.tipoItem === "pizza" ? Math.max(1, Math.min(12, Number(produtoForm.maxSabores || 1))) : 1,
+      pizzaMultisabor: produtoForm.tipoItem === "pizza" && Number(produtoForm.maxSabores || 1) > 1,
+      calculoPrecoPor: produtoForm.tipoItem === "pizza" && Number(produtoForm.maxSabores || 1) > 1 ? produtoForm.calculoPrecoPor || "maior" : "maior",
+      estoquePizza:
+        produtoForm.tipoItem === "pizza"
+          ? {
+              ...(produtoForm.estoquePizza || {}),
+              ativo: Boolean(
+                produtoForm.receita ||
+                  (produtoForm.sabores || []).some((item) => item.receitaId || item.receita)
+              ),
+              receitaBaseId: produtoForm.receita || null,
+              fracionarSabores: true,
+              definicaoSabor: "pizza_inteira",
+            }
+          : { ativo: false, fracionarSabores: true, definicaoSabor: "pizza_inteira" },
       destaque: !!produtoForm.destaque,
       ativoVitrine: produtoForm.ativoVitrine !== false,
       imprimir: !!produtoForm.imprimir,
@@ -678,7 +771,7 @@ export default function ProdutosTab({ handleSnackbar }) {
       );
     } catch (err) {
       console.error("Erro ao salvar produto:", err);
-      handleSnackbar?.("Erro ao salvar produto", "error");
+      handleSnackbar?.(err?.response?.data?.erro || "Erro ao salvar produto", "error");
     }
   };
 
@@ -721,22 +814,79 @@ export default function ProdutosTab({ handleSnackbar }) {
   };
 
   const handleDuplicarProduto = async (id) => {
+    if (produtoDuplicandoId) return;
+
+    const produtoOriginal = produtos.find((produto) => String(produto._id) === String(id));
+    if (!produtoOriginal) {
+      handleSnackbar?.("Produto não encontrado para duplicação.", "error");
+      return;
+    }
+
+    setProdutoDuplicandoId(id);
+
     try {
-      const res = await axios.post(`${API_URL}/api/produtos/duplicar/${id}`);
-      const novoId = res.data?._id;
-      setProdutoDestaqueId(novoId);
+      // Não usamos mais /api/produtos/duplicar/:id aqui. Essa rota estava
+      // reaproveitando o _id do produto e acabava alterando o registro original.
+      // Criamos um novo produto pela mesma rota usada no cadastro normal.
+      const copia = JSON.parse(JSON.stringify(produtoOriginal));
+
+      delete copia._id;
+      delete copia.id;
+      delete copia.__v;
+      delete copia.createdAt;
+      delete copia.updatedAt;
+      delete copia.dataCriacao;
+      delete copia.dataAtualizacao;
+
+      const categoriaId = produtoOriginal.categoria?._id || produtoOriginal.categoria;
+      const receitaId = produtoOriginal.receita?._id || produtoOriginal.receita || null;
+
+      const payload = {
+        ...copia,
+        nome: `${String(produtoOriginal.nome || "Produto").trim()} - Cópia`,
+        categoria: categoriaId,
+        restaurante: restauranteId,
+        receita: receitaId,
+        imagem: produtoOriginal.imagem || MOCK_IMAGE,
+        precoBase: Number(produtoOriginal.precoBase || 0),
+        sabores: JSON.parse(JSON.stringify(produtoOriginal.sabores || [])),
+        bordas: JSON.parse(JSON.stringify(produtoOriginal.bordas || [])),
+        adicionais: JSON.parse(JSON.stringify(produtoOriginal.adicionais || [])),
+        complementos: JSON.parse(JSON.stringify(produtoOriginal.complementos || [])),
+        extras: JSON.parse(JSON.stringify(produtoOriginal.extras || {})),
+        tipoItem: produtoOriginal.tipoItem || produtoOriginal.tipo || "comum",
+        maxSabores: Number(produtoOriginal.maxSabores || 1),
+        calculoPrecoPor: produtoOriginal.calculoPrecoPor || "maior",
+        pizzaMultisabor: !!produtoOriginal.pizzaMultisabor || Number(produtoOriginal.maxSabores || 1) > 1,
+        destaque: !!produtoOriginal.destaque,
+        ativoVitrine: produtoOriginal.ativoVitrine !== false,
+        imprimir: produtoOriginal.imprimir ?? produtoOriginal.imprimeNaCozinha ?? true,
+        imprimeNaCozinha: produtoOriginal.imprimeNaCozinha ?? produtoOriginal.imprimir ?? true,
+        setorImpressao: produtoOriginal.setorImpressao || "auto",
+      };
+
+      const res = await axios.post(`${API_URL}/api/produtos`, payload);
+      const produtoCriado = res.data?.produto || res.data?.data || res.data;
+      const novoId = produtoCriado?._id || produtoCriado?.id;
+
       await fetchProdutos();
 
-      setTimeout(() => {
-        const ref = produtoRefs.current[novoId];
-        if (ref) ref.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 200);
+      if (novoId) {
+        setProdutoDestaqueId(novoId);
+        setTimeout(() => {
+          const ref = produtoRefs.current[novoId];
+          if (ref) ref.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 250);
+        setTimeout(() => setProdutoDestaqueId(null), 4000);
+      }
 
-      setTimeout(() => setProdutoDestaqueId(null), 4000);
-      handleSnackbar?.("Produto duplicado!");
+      handleSnackbar?.("Produto duplicado com sucesso!", "success");
     } catch (err) {
       console.error("Erro ao duplicar produto:", err);
-      handleSnackbar?.("Erro ao duplicar produto", "error");
+      const mensagem = err?.response?.data?.message || err?.response?.data?.erro;
+      handleSnackbar?.(mensagem || "Erro ao duplicar produto", "error");
+    } finally {
+      setProdutoDuplicandoId(null);
     }
   };
 
@@ -1048,6 +1198,10 @@ export default function ProdutosTab({ handleSnackbar }) {
 
     return (
       <Box mt={3}>
+        {produtoForm.tipoItem === "pizza" && Number(produtoForm.maxSabores || 1) > 1 && (
+          <PizzaTutorialCallout onOpen={() => setPizzaTutorialOpen(true)} />
+        )}
+
         <Paper
           elevation={0}
           sx={{
@@ -1066,11 +1220,25 @@ export default function ProdutosTab({ handleSnackbar }) {
           />
         </Paper>
 
-        {categoriaSelecionada.permiteSabores && renderGrupo("Sabores", "sabores")}
-        {categoriaSelecionada.permiteBordas && renderGrupo("Bordas", "bordas")}
-        {categoriaSelecionada.permiteAdicionais && renderGrupo("Adicionais", "adicionais")}
+        {(produtoForm.tipoItem === "pizza" || categoriaSelecionada.permiteSabores) && renderGrupo("Sabores", "sabores")}
+        {(produtoForm.tipoItem === "pizza" || categoriaSelecionada.permiteBordas) && renderGrupo("Bordas", "bordas")}
+        {(produtoForm.tipoItem === "pizza" || categoriaSelecionada.permiteAdicionais) && renderGrupo("Adicionais", "adicionais")}
         {categoriaSelecionada.permiteComplementos && renderGrupo("Complementos", "complementos")}
         {renderExtras()}
+
+        {produtoForm.tipoItem === "pizza" && Number(produtoForm.maxSabores || 1) > 1 && (
+          <PizzaRecipeMapping
+            produtoForm={produtoForm}
+            setProdutoForm={setProdutoForm}
+            receitas={receitas}
+            loadingReceitas={loadingReceitas}
+          />
+        )}
+
+        <PizzaTutorialDialog
+          open={pizzaTutorialOpen}
+          onClose={() => setPizzaTutorialOpen(false)}
+        />
       </Box>
     );
   };
@@ -1497,6 +1665,17 @@ const produtosPorCategoria = useMemo(() => {
             )}
           </Box>
 
+          <ProdutoIaAssistente
+            produtoForm={produtoForm}
+            setProdutoForm={setProdutoForm}
+            categoriaSelecionada={categoriaSelecionada}
+            categorias={categorias}
+            produtos={produtos}
+            onBuscarImagem={openImageModalWithQuery}
+            onImpressaoSugerida={() => setImpressaoUsuarioDefiniu(true)}
+            handleSnackbar={handleSnackbar}
+          />
+
           <Grid container spacing={2}>
             {/* Categoria */}
             <Grid item xs={12} sm={3}>
@@ -1535,6 +1714,70 @@ const produtosPorCategoria = useMemo(() => {
             {/* Campos */}
             <Grid item xs={12} sm={9}>
               <Grid container spacing={2}>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    label="Tipo do item"
+                    size="small"
+                    fullWidth
+                    select
+                    value={produtoForm.tipoItem || "comum"}
+                    onChange={(e) => {
+                      const tipoItem = e.target.value;
+                      setProdutoForm((prev) => ({
+                        ...prev,
+                        tipoItem,
+                        tipo: tipoItem,
+                        maxSabores: tipoItem === "pizza" ? Math.max(1, Number(prev.maxSabores || 2)) : 1,
+                        pizzaMultisabor: tipoItem === "pizza" && Number(prev.maxSabores || 2) > 1,
+                        calculoPrecoPor: tipoItem === "pizza" ? prev.calculoPrecoPor || "maior" : "maior",
+                      }));
+                    }}
+                    disabled={!produtoForm.categoria}
+                  >
+                    <MenuItem value="comum">Item comum</MenuItem>
+                    <MenuItem value="pizza">Pizza</MenuItem>
+                  </TextField>
+                </Grid>
+
+                {produtoForm.tipoItem === "pizza" && (
+                  <Grid item xs={12} sm={4}>
+                    <TextField
+                      label="Quantos sabores pode conter"
+                      size="small"
+                      fullWidth
+                      type="number"
+                      inputProps={{ min: 1, max: 12, step: 1 }}
+                      value={produtoForm.maxSabores || 1}
+                      onChange={(e) => {
+                        const maxSabores = Math.max(1, Math.min(12, Number(e.target.value || 1)));
+                        setProdutoForm((prev) => ({
+                          ...prev,
+                          maxSabores,
+                          pizzaMultisabor: maxSabores > 1,
+                        }));
+                      }}
+                      disabled={!produtoForm.categoria}
+                    />
+                  </Grid>
+                )}
+
+                {produtoForm.tipoItem === "pizza" && Number(produtoForm.maxSabores || 1) > 1 && (
+                  <Grid item xs={12} sm={4}>
+                    <TextField
+                      label="Calcular preço por"
+                      size="small"
+                      fullWidth
+                      select
+                      value={produtoForm.calculoPrecoPor || "maior"}
+                      onChange={(e) => setProdutoForm((prev) => ({ ...prev, calculoPrecoPor: e.target.value }))}
+                      disabled={!produtoForm.categoria}
+                    >
+                      <MenuItem value="maior">Maior valor</MenuItem>
+                      <MenuItem value="media">Média dos sabores</MenuItem>
+                    </TextField>
+                  </Grid>
+                )}
+
                 <Grid item xs={12} sm={6}>
                   <TextField
                     label="Nome do produto"
@@ -1662,7 +1905,13 @@ const produtosPorCategoria = useMemo(() => {
                           checked={!!produtoForm.imprimir}
                           onChange={(e) => {
                             setImpressaoUsuarioDefiniu(true);
-                            setProdutoForm((prev) => ({ ...prev, imprimir: e.target.checked }));
+                            setProdutoForm((prev) => ({
+                              ...prev,
+                              imprimir: e.target.checked,
+                              setorImpressao: e.target.checked
+                                ? (prev.setorImpressao === "nenhum" ? "auto" : prev.setorImpressao || "auto")
+                                : "nenhum",
+                            }));
                           }}
                           disabled={!produtoForm.categoria}
                         />
@@ -1683,6 +1932,32 @@ const produtosPorCategoria = useMemo(() => {
                   <Typography variant="caption" sx={{ display: "block", mt: 0.7, color: "text.secondary" }}>
                     Sugestão: <b>{sugestaoImpressao.sugestao ? "Imprimir" : "Não imprimir"}</b> — {sugestaoImpressao.motivo}
                     {impressaoUsuarioDefiniu ? " (você decidiu manualmente)" : " (auto)"}.
+                  </Typography>
+                </Grid>
+
+                <Grid item xs={12} sm={4}>
+                  <FormControl fullWidth size="small" disabled={!produtoForm.categoria || !produtoForm.imprimir}>
+                    <InputLabel id="setor-impressao-label">Destino de produção</InputLabel>
+                    <Select
+                      labelId="setor-impressao-label"
+                      label="Destino de produção"
+                      value={produtoForm.imprimir ? (produtoForm.setorImpressao || "auto") : "nenhum"}
+                      onChange={(e) => {
+                        setImpressaoUsuarioDefiniu(true);
+                        setProdutoForm((prev) => ({
+                          ...prev,
+                          setorImpressao: e.target.value,
+                          imprimir: e.target.value !== "nenhum",
+                        }));
+                      }}
+                    >
+                      {PRINT_SECTORS.map((sector) => (
+                        <MenuItem key={sector.value} value={sector.value}>{sector.label}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <Typography variant="caption" sx={{ display: "block", mt: 0.7, color: "text.secondary" }}>
+                    Define se o item vai para forno, chapa, cozinha, bar ou sobremesas.
                   </Typography>
                 </Grid>
 
@@ -2115,9 +2390,14 @@ const produtosPorCategoria = useMemo(() => {
                                     <IconButton
                                       size="small"
                                       color="secondary"
+                                      disabled={!!produtoDuplicandoId}
                                       onClick={() => handleDuplicarProduto(prod._id)}
                                     >
-                                      <ContentCopyIcon fontSize="small" />
+                                      {String(produtoDuplicandoId) === String(prod._id) ? (
+                                        <CircularProgress size={18} color="inherit" />
+                                      ) : (
+                                        <ContentCopyIcon fontSize="small" />
+                                      )}
                                     </IconButton>
                                   </span>
                                 </Tooltip>
@@ -2140,11 +2420,22 @@ const produtosPorCategoria = useMemo(() => {
                                           adicionais: prod.adicionais || [],
                                           complementos: prod.complementos || [],
                                           extras: prod.extras || {},
+                                          tipoItem: prod.tipoItem || prod.tipo || "comum",
+                                          maxSabores: Number(prod.maxSabores || 1),
+                                          calculoPrecoPor: prod.calculoPrecoPor || "maior",
+                                          pizzaMultisabor: !!prod.pizzaMultisabor || Number(prod.maxSabores || 1) > 1,
                                           receita: String(prod.receita?._id || prod.receita || ""),
+                                          estoquePizza: prod.estoquePizza || {
+                                            ativo: Boolean(prod.receita),
+                                            receitaBaseId: String(prod.receita?._id || prod.receita || ""),
+                                            fracionarSabores: true,
+                                            definicaoSabor: "pizza_inteira",
+                                          },
                                           // ✅ NOVO: carregar flags no editar
                                           destaque: !!prod.destaque,
                                           ativoVitrine: prod.ativoVitrine !== false,
-                                          imprimir: prod.imprimeNaCozinha !== false && prod.imprimir !== false,
+                          imprimir: prod.imprimeNaCozinha !== false && prod.imprimir !== false,
+                          setorImpressao: prod.setorImpressao || "auto",
                                         });
 
                                         setTimeout(() => {
@@ -2222,23 +2513,28 @@ const produtosPorCategoria = useMemo(() => {
 
 // ---- componente interno simples pra manter o JSX organizado ----
 function StackReceitaVinculo({ produtoForm, setProdutoForm, receitas, loadingReceitas }) {
+  const isPizza = produtoForm.tipoItem === "pizza";
   return (
     <Box>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.6 }}>
         <Inventory2OutlinedIcon fontSize="small" />
-        <Typography sx={{ fontWeight: 1000 }}>Vínculo com Estoque (Receita)</Typography>
+        <Typography sx={{ fontWeight: 1000 }}>
+          {isPizza ? "Receita base da pizza" : "Vínculo com Estoque (Receita)"}
+        </Typography>
         {loadingReceitas && <CircularProgress size={16} />}
       </Box>
 
       <Typography sx={{ fontSize: 12, opacity: 0.75, mb: 1.2 }}>
-        Selecione uma receita para o produto baixar automaticamente os insumos após a confirmação do pedido.
+        {isPizza
+          ? "A base é consumida inteira em toda pizza: massa, molho, embalagem e demais itens fixos."
+          : "Selecione uma receita para o produto baixar automaticamente os insumos após a confirmação do pedido."}
       </Typography>
 
       <FormControl fullWidth size="small">
-        <InputLabel id="receita-label">Receita (estoque)</InputLabel>
+        <InputLabel id="receita-label">{isPizza ? "Receita base" : "Receita (estoque)"}</InputLabel>
         <Select
           labelId="receita-label"
-          label="Receita (estoque)"
+          label={isPizza ? "Receita base" : "Receita (estoque)"}
           value={produtoForm.receita || ""}
           onChange={(e) => setProdutoForm((prev) => ({ ...prev, receita: e.target.value }))}
           startAdornment={
@@ -2248,7 +2544,7 @@ function StackReceitaVinculo({ produtoForm, setProdutoForm, receitas, loadingRec
           }
         >
           <MenuItem value="">
-            <em>Sem receita (não baixa estoque)</em>
+            <em>{isPizza ? "Sem receita base" : "Sem receita (não baixa estoque)"}</em>
           </MenuItem>
 
           {loadingReceitas ? (
@@ -2265,5 +2561,237 @@ function StackReceitaVinculo({ produtoForm, setProdutoForm, receitas, loadingRec
         </Select>
       </FormControl>
     </Box>
+  );
+}
+
+function PizzaTutorialCallout({ onOpen }) {
+  return (
+    <Alert
+      icon={<LocalPizzaRoundedIcon />}
+      severity="info"
+      action={
+        <Button
+          color="inherit"
+          size="small"
+          startIcon={<SchoolRoundedIcon />}
+          onClick={onOpen}
+          sx={{ textTransform: "none", fontWeight: 950, whiteSpace: "nowrap" }}
+        >
+          Ver tutorial
+        </Button>
+      }
+      sx={{
+        mb: 2,
+        borderRadius: 3,
+        bgcolor: "rgba(37,99,235,.07)",
+        border: "1px solid rgba(37,99,235,.16)",
+        alignItems: "center",
+        "& .MuiAlert-message": { width: "100%" },
+      }}
+    >
+      <Typography sx={{ fontWeight: 950 }}>Estoque inteligente para pizza multisabor</Typography>
+      <Typography sx={{ fontSize: 12.5, mt: 0.25 }}>
+        Base inteira + receitas dos sabores proporcionais + bordas e adicionais inteiros.
+      </Typography>
+    </Alert>
+  );
+}
+
+function PizzaRecipeMapping({ produtoForm, setProdutoForm, receitas, loadingReceitas }) {
+  const sabores = Array.isArray(produtoForm.sabores) ? produtoForm.sabores : [];
+  const configured = sabores.filter((item) => item.receitaId || item.receita).length;
+  const groups = [
+    { key: "sabores", title: "Receitas dos sabores", required: true, items: sabores },
+    { key: "bordas", title: "Receitas das bordas", required: false, items: produtoForm.bordas || [] },
+    { key: "adicionais", title: "Receitas dos adicionais", required: false, items: produtoForm.adicionais || [] },
+    { key: "complementos", title: "Receitas dos complementos", required: false, items: produtoForm.complementos || [] },
+  ].filter((group) => group.items.length > 0);
+
+  const updateRecipe = (key, index, receitaId) => {
+    setProdutoForm((prev) => ({
+      ...prev,
+      [key]: (prev[key] || []).map((item, itemIndex) =>
+        itemIndex === index ? { ...item, receitaId: receitaId || null } : item
+      ),
+    }));
+  };
+
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        mt: 2,
+        p: { xs: 1.5, md: 2 },
+        borderRadius: 3,
+        border: "1px solid rgba(255,59,138,.18)",
+        background: "linear-gradient(135deg, rgba(255,59,138,.055), rgba(255,155,45,.05))",
+      }}
+    >
+      <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" gap={1}>
+        <Box>
+          <Stack direction="row" gap={1} alignItems="center">
+            <LocalPizzaRoundedIcon sx={{ color: "#ff3b8a" }} />
+            <Typography sx={{ fontWeight: 1000 }}>Composição do estoque multisabor</Typography>
+          </Stack>
+          <Typography sx={{ mt: 0.45, fontSize: 12.5, color: "text.secondary" }}>
+            Cada receita de sabor deve representar os ingredientes usados em uma pizza inteira daquele sabor.
+          </Typography>
+        </Box>
+        <Chip
+          icon={configured === sabores.length && sabores.length ? <CheckCircleRoundedIcon /> : undefined}
+          label={`${configured}/${sabores.length} sabores configurados`}
+          color={configured === sabores.length && sabores.length ? "success" : "warning"}
+          sx={{ fontWeight: 900, alignSelf: { xs: "flex-start", sm: "center" } }}
+        />
+      </Stack>
+
+      <Box
+        sx={{
+          mt: 1.6,
+          p: 1.3,
+          borderRadius: 2.5,
+          bgcolor: "rgba(255,255,255,.8)",
+          border: "1px solid rgba(15,23,42,.06)",
+        }}
+      >
+        <Typography sx={{ fontSize: 12.5, fontWeight: 900 }}>
+          Regra automática
+        </Typography>
+        <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.2 }}>
+          Pizza com 2 sabores: 100% da base + 50% de cada sabor. Com 3 sabores: 100% da base + 33,33% de cada sabor.
+        </Typography>
+      </Box>
+
+      {!sabores.length && (
+        <Alert severity="warning" sx={{ mt: 1.6, borderRadius: 2.5 }}>
+          Adicione os sabores acima para poder vincular as receitas do estoque.
+        </Alert>
+      )}
+
+      <Stack gap={2} sx={{ mt: 2 }}>
+        {groups.map((group) => (
+          <Box key={group.key}>
+            <Stack direction="row" gap={1} alignItems="center" sx={{ mb: 0.9 }}>
+              <Typography sx={{ fontWeight: 950, fontSize: 13.5 }}>{group.title}</Typography>
+              <Chip
+                size="small"
+                label={group.required ? "Obrigatório para baixa completa" : "Opcional"}
+                sx={{ height: 23, fontSize: 10.5, fontWeight: 800 }}
+              />
+            </Stack>
+            <Stack gap={0.9}>
+              {group.items.map((item, index) => {
+                const value = String(item.receitaId || item.receita || "");
+                return (
+                  <Box
+                    key={`${group.key}_${item.id || item.nome}_${index}`}
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: { xs: "1fr", md: "minmax(180px,.8fr) minmax(260px,1.2fr)" },
+                      gap: 1,
+                      alignItems: "center",
+                      p: 1.15,
+                      borderRadius: 2.3,
+                      bgcolor: "white",
+                      border: value
+                        ? "1px solid rgba(22,163,74,.18)"
+                        : group.required
+                          ? "1px solid rgba(245,158,11,.24)"
+                          : "1px solid rgba(15,23,42,.07)",
+                    }}
+                  >
+                    <Box minWidth={0}>
+                      <Typography noWrap sx={{ fontWeight: 900, fontSize: 13.5 }}>{item.nome || "Opção sem nome"}</Typography>
+                      <Typography sx={{ fontSize: 11.5, color: value ? "#15803d" : "#94a3b8" }}>
+                        {value ? "Baixa configurada" : "Não baixa ingredientes"}
+                      </Typography>
+                    </Box>
+                    <FormControl fullWidth size="small">
+                      <InputLabel>Receita do estoque</InputLabel>
+                      <Select
+                        label="Receita do estoque"
+                        value={value}
+                        disabled={loadingReceitas}
+                        onChange={(event) => updateRecipe(group.key, index, event.target.value)}
+                      >
+                        <MenuItem value=""><em>Sem receita vinculada</em></MenuItem>
+                        {receitas.map((receita) => (
+                          <MenuItem key={receita.id} value={receita.id}>{receita.nome}</MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Box>
+                );
+              })}
+            </Stack>
+          </Box>
+        ))}
+      </Stack>
+    </Paper>
+  );
+}
+
+function PizzaTutorialDialog({ open, onClose }) {
+  const steps = [
+    {
+      title: "1. Crie a receita base",
+      text: "Cadastre massa, molho, embalagem e tudo que é usado inteiro em qualquer pizza.",
+      example: "Base grande: 350 g de massa + 150 ml de molho + 1 caixa.",
+    },
+    {
+      title: "2. Crie uma receita para cada sabor",
+      text: "A quantidade de cada receita deve representar uma pizza inteira daquele sabor.",
+      example: "Calabresa inteira: 200 g de calabresa + 80 g de cebola + 200 g de queijo.",
+    },
+    {
+      title: "3. Vincule sabores, bordas e adicionais",
+      text: "Selecione a receita correspondente em cada opção deste produto.",
+      example: "Bordas e adicionais são consumidos integralmente; sabores são fracionados.",
+    },
+    {
+      title: "4. O Movyo calcula a fração",
+      text: "O preço pode usar maior valor ou média, mas o estoque sempre segue a divisão física.",
+      example: "½ Calabresa + ½ Frango = base inteira + 50% de cada receita de sabor.",
+    },
+  ];
+
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
+      <DialogTitle sx={{ pb: 1 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center">
+          <Stack direction="row" gap={1.2} alignItems="center">
+            <Box sx={{ width: 42, height: 42, borderRadius: 3, display: "grid", placeItems: "center", color: "white", background: "linear-gradient(135deg,#ff3b8a,#ff9b2d)" }}>
+              <LocalPizzaRoundedIcon />
+            </Box>
+            <Box>
+              <Typography sx={{ fontWeight: 1000, fontSize: 20 }}>Tutorial: estoque de pizza multisabor</Typography>
+              <Typography sx={{ fontSize: 12.5, color: "text.secondary" }}>Configure uma vez; o Movyo fraciona cada pedido automaticamente.</Typography>
+            </Box>
+          </Stack>
+          <IconButton aria-label="Fechar tutorial" onClick={onClose}><CloseIcon /></IconButton>
+        </Stack>
+      </DialogTitle>
+      <DialogContent dividers>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2,1fr)" }, gap: 1.5 }}>
+          {steps.map((step) => (
+            <Paper key={step.title} elevation={0} sx={{ p: 1.7, borderRadius: 3, border: "1px solid rgba(15,23,42,.08)" }}>
+              <Typography sx={{ fontWeight: 950, color: "#0f172a" }}>{step.title}</Typography>
+              <Typography sx={{ mt: 0.55, fontSize: 13, color: "#475569" }}>{step.text}</Typography>
+              <Box sx={{ mt: 1.2, p: 1.1, borderRadius: 2, bgcolor: "rgba(255,59,138,.06)", color: "#9d174d", fontSize: 12, fontWeight: 800 }}>
+                {step.example}
+              </Box>
+            </Paper>
+          ))}
+        </Box>
+        <Alert severity="success" sx={{ mt: 2, borderRadius: 3 }}>
+          Não crie receitas para combinações como “Calabresa + Frango”. Cadastre base e sabores separadamente.
+        </Alert>
+      </DialogContent>
+      <DialogActions sx={{ p: 2 }}>
+        <Button onClick={onClose} variant="contained" sx={{ borderRadius: 2.5, textTransform: "none", fontWeight: 950, background: "linear-gradient(135deg,#ff3b8a,#ff9b2d)" }}>
+          Entendi, vamos configurar
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

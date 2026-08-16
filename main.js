@@ -12,6 +12,7 @@ const {
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
+const { execFile } = require("child_process");
 const Store = require("electron-store").default;
 const { autoUpdater } = require("electron-updater");
 const log = require("electron-log");
@@ -152,6 +153,23 @@ Pedido de ${cliente} chegou.`,
   return { ok: true };
 }
 
+function showMilestoneNotification(payload = {}) {
+  if (!Notification.isSupported()) return { ok: false, reason: "unsupported" };
+  const milestone = Math.max(0, Math.floor(Number(payload?.milestone) || 0));
+  if (!milestone) return { ok: false, reason: "invalid_milestone" };
+
+  const notification = new Notification({
+    title: "🎉 Novo marco de pedidos!",
+    body: `${milestone.toLocaleString("pt-BR")} pedidos realizados. Parabéns, equipe!`,
+    icon: getNotificationIcon(),
+    silent: false,
+    timeoutType: "default",
+  });
+  notification.on("click", focusMovyoWindow);
+  notification.show();
+  return { ok: true };
+}
+
 // Garante que apenas uma instância do Movyo fique aberta por vez.
 // Quando o usuário tenta abrir novamente, a janela existente é restaurada e recebe foco.
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -229,6 +247,23 @@ async function createWindow() {
     // ✅ Remove menu File/Edit/View/Window/Help
     Menu.setApplicationMenu(null);
     mainWindow.setMenuBarVisibility(false);
+
+    // Atalhos operacionais precisam ser capturados antes do Chromium no Windows.
+    // Em algumas instalações, o sistema consome combinacoes com Alt e o React
+    // nunca recebe o evento keydown.
+    mainWindow.webContents.on("before-input-event", (event, input) => {
+      if (input.type !== "keyDown" || !input.alt || input.control || input.meta || input.isAutoRepeat) return;
+      const actions = {
+        n: "novo-pedido",
+        c: "caixa",
+        i: "impressao",
+        d: "diagnostico",
+      };
+      const action = actions[String(input.key || "").toLowerCase()];
+      if (!action) return;
+      event.preventDefault();
+      mainWindow.webContents.send("operacao:atalho", action);
+    });
     const isDev = !app.isPackaged;
 
     if (isDev) {
@@ -557,6 +592,55 @@ ipcMain.handle('diagnostico:get', async () => {
 });
 ipcMain.handle('diagnostico:abrirLogs', async () => { await shell.openPath(app.getPath('userData')); return {ok:true}; });
 
+function printerInstallDir() {
+  const packagedDir = path.join(process.resourcesPath, "printerInstall");
+  const developmentDir = path.join(__dirname, "src", "printerInstall");
+  return fs.existsSync(packagedDir) ? packagedDir : developmentDir;
+}
+
+function runProcess(file, args = [], options = {}) {
+  return new Promise((resolve) => {
+    execFile(file, args, { windowsHide: true, timeout: 120000, ...options }, (error, stdout, stderr) => {
+      if (error) {
+        resolve({ ok: false, error: String(stderr || error.message || error).trim() });
+        return;
+      }
+      resolve({ ok: true, output: String(stdout || "").trim() });
+    });
+  });
+}
+
+ipcMain.handle("printer-service:restart", async () => {
+  const bundledNssm = path.join(printerInstallDir(), "nssm.exe");
+  const installedNssm = "C:\\ProgramData\\MovyoPrinterService\\nssm.exe";
+  const nssm = fs.existsSync(installedNssm) ? installedNssm : bundledNssm;
+  if (!fs.existsSync(nssm)) return { ok: false, error: "Executável de manutenção do serviço não encontrado." };
+
+  const stopped = await runProcess(nssm, ["stop", "MovyoPrinterService"]);
+  const started = await runProcess(nssm, ["start", "MovyoPrinterService"]);
+  log.info("Printer service restart:", { stopped, started });
+  return started.ok
+    ? { ok: true, message: "Serviço de impressão reiniciado." }
+    : { ok: false, error: started.error || stopped.error || "Não foi possível reiniciar o serviço." };
+});
+
+ipcMain.handle("printer-service:repair", async () => {
+  const installer = path.join(printerInstallDir(), "MovyoPrinterService-Install.bat");
+  if (!fs.existsSync(installer)) return { ok: false, error: "Instalador do serviço de impressão não encontrado." };
+
+  const escaped = installer.replace(/'/g, "''");
+  const result = await runProcess("powershell.exe", [
+    "-NoProfile",
+    "-ExecutionPolicy", "Bypass",
+    "-Command",
+    `Start-Process -FilePath '${escaped}' -Verb RunAs -Wait`,
+  ]);
+  log.info("Printer service repair:", result);
+  return result.ok
+    ? { ok: true, message: "Serviço de impressão reparado e atualizado." }
+    : result;
+});
+
 ipcMain.on("atualizacao:reiniciar", () => {
   log.info("♻️ Reiniciando para instalar atualização...");
   autoUpdater.quitAndInstall();
@@ -581,6 +665,10 @@ ipcMain.on("mostrar-notificacao", (_event, { title, body }) => {
 
 ipcMain.on("pedido:notificar", (_event, payload) => {
   showPedidoNotification(payload);
+});
+
+ipcMain.on("marco:notificar", (_event, payload) => {
+  showMilestoneNotification(payload);
 });
 
 ipcMain.on("abrir-menu-custom", () => {

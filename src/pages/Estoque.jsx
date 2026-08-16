@@ -31,6 +31,7 @@ import {
   TableHead,
   TableRow,
   Chip,
+  CircularProgress,
   Switch, // ✅ ADICIONADO
 } from "@mui/material";
 
@@ -42,6 +43,8 @@ import Inventory2Icon from "@mui/icons-material/Inventory2";
 import AssessmentOutlinedIcon from "@mui/icons-material/AssessmentOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
+import SyncAltRoundedIcon from "@mui/icons-material/SyncAltRounded";
+import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
 
 // ✅ TABS COMPONENTIZADAS
 import InsumosTab from "../components/estoque/InsumosTab";
@@ -88,9 +91,15 @@ function formatQtd(q, unidade) {
   if (q === null || q === undefined) return "-";
   const n = Number(q);
   if (Number.isNaN(n)) return String(q);
-  if (unidade === "g" || unidade === "ml") return `${n.toFixed(0)} ${unidade}`;
-  if (unidade === "un") return `${n.toFixed(0)} un`;
-  return `${n.toFixed(2)} ${unidade}`;
+  if (unidade === "kg" && Math.abs(n) > 0 && Math.abs(n) < 1) {
+    return `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(n * 1000)} g`;
+  }
+  if (unidade === "l" && Math.abs(n) > 0 && Math.abs(n) < 1) {
+    return `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(n * 1000)} ml`;
+  }
+  const digits = unidade === "g" || unidade === "ml" || unidade === "un" ? 0 : 3;
+  const label = unidade === "un" ? "un" : unidade;
+  return `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: digits }).format(n)} ${label}`;
 }
 
 function formatBRL(v) {
@@ -362,7 +371,7 @@ function calcConsumoPara(receita, insumoMap, targetQty) {
 }
 
 function calcCompraConsolidada(receitas, insumoMap, metaPorReceitaMap) {
-  const faltas = new Map();
+  const demandas = new Map();
   const incompat = new Map();
 
   for (const r of receitas) {
@@ -374,16 +383,26 @@ function calcCompraConsolidada(receitas, insumoMap, metaPorReceitaMap) {
         incompat.set(row.ins.id, true);
         continue;
       }
-      if (!row.faltaBase || row.faltaBase <= 0) continue;
-      faltas.set(row.ins.id, (faltas.get(row.ins.id) || 0) + row.faltaBase);
+      if (!row.consumoTotalBase || row.consumoTotalBase <= 0) continue;
+      demandas.set(
+        row.ins.id,
+        (demandas.get(row.ins.id) || 0) + row.consumoTotalBase
+      );
     }
   }
 
   const out = [];
-  for (const [insumoId, faltaBase] of faltas.entries()) {
+  for (const [insumoId, demandaBase] of demandas.entries()) {
     const ins = insumoMap.get(insumoId);
     if (!ins) continue;
-    out.push({ ins, faltaBase, incompat: incompat.get(insumoId) === true });
+    const faltaBase = Math.max(0, demandaBase - Number(ins.quantidadeBase || 0));
+    if (faltaBase <= 0) continue;
+    out.push({
+      ins,
+      demandaBase,
+      faltaBase,
+      incompat: incompat.get(insumoId) === true,
+    });
   }
 
   out.sort((a, b) => b.faltaBase - a.faltaBase);
@@ -445,6 +464,15 @@ function round4(n) {
   return Math.round(x * 10000) / 10000;
 }
 
+function objectValue(value) {
+  if (value && typeof value === "object") return value;
+  try {
+    return JSON.parse(value || "{}");
+  } catch {
+    return {};
+  }
+}
+
 function canAutoCost(unidadePadrao) {
   return ["kg", "g", "l", "ml"].includes(unidadePadrao);
 }
@@ -484,6 +512,22 @@ export default function Estoque() {
 
   const [openDetalhes, setOpenDetalhes] = useState(false);
   const [detalhesReceitaId, setDetalhesReceitaId] = useState(null);
+
+  const [openMovimento, setOpenMovimento] = useState(false);
+  const [movimentoInsumo, setMovimentoInsumo] = useState(null);
+  const [movimentoSaving, setMovimentoSaving] = useState(false);
+  const [movimentoForm, setMovimentoForm] = useState({
+    tipo: "compra",
+    quantidade: "",
+    unidade: "kg",
+    custoUnitarioBase: "",
+    observacao: "",
+  });
+
+  const [openHistorico, setOpenHistorico] = useState(false);
+  const [historicoInsumo, setHistoricoInsumo] = useState(null);
+  const [historicoMovimentos, setHistoricoMovimentos] = useState([]);
+  const [historicoLoading, setHistoricoLoading] = useState(false);
 
   // snackbar
   const [snack, setSnack] = useState({ open: false, msg: "", sev: "success" });
@@ -568,7 +612,7 @@ export default function Estoque() {
       setAutoCostOn(true);
       setPackPrice("");
       setPackQty("");
-      setPackUnit("l");
+      setPackUnit("kg");
       return;
     }
 
@@ -586,7 +630,7 @@ export default function Estoque() {
     setPackPrice("");
     setPackQty("");
     const base = seed.baseUnit || baseFromUnidade(seed.unidadePadrao) || "kg";
-    setPackUnit(base === "kg" ? "kg" : "l");
+    setPackUnit(base === "kg" ? "kg" : base === "l" ? "l" : "kg");
   };
 
   const openNovoInsumo = () => {
@@ -711,6 +755,76 @@ export default function Estoque() {
       setSnack({ open: true, msg: "Insumo removido.", sev: "success" });
     } catch (err) {
       setSnack({ open: true, sev: "error", msg: pickApiMessage(err, "Falha ao remover insumo.") });
+    }
+  };
+
+  const abrirMovimento = (insumo) => {
+    setMovimentoInsumo(insumo);
+    setMovimentoForm({
+      tipo: "compra",
+      quantidade: "",
+      unidade: insumo?.unidadePadrao || "kg",
+      custoUnitarioBase: insumo?.costBase ? String(insumo.costBase).replace(".", ",") : "",
+      observacao: "",
+    });
+    setOpenMovimento(true);
+  };
+
+  const salvarMovimento = async () => {
+    if (!movimentoInsumo?.id) return;
+    const quantidade = parseNum(movimentoForm.quantidade);
+    if (quantidade === null || quantidade < 0 || (!["ajuste", "inventario"].includes(movimentoForm.tipo) && quantidade <= 0)) {
+      setSnack({ open: true, sev: "warning", msg: "Informe uma quantidade válida para o movimento." });
+      return;
+    }
+
+    const custo = movimentoForm.custoUnitarioBase.trim()
+      ? parseNum(movimentoForm.custoUnitarioBase)
+      : null;
+
+    setMovimentoSaving(true);
+    try {
+      const payload = {
+        tipo: movimentoForm.tipo,
+        unidade: movimentoForm.unidade,
+        observacao: movimentoForm.observacao.trim(),
+        ...(["ajuste", "inventario"].includes(movimentoForm.tipo)
+          ? { novoSaldo: quantidade }
+          : { quantidade }),
+        ...(custo !== null && custo >= 0 ? { custoUnitarioBase: custo } : {}),
+      };
+      const response = await api.post(`/insumos/${movimentoInsumo.id}/movimentos`, payload);
+      const updated = normalizeInsumo(response.data?.insumo || movimentoInsumo);
+      setInsumos((current) => current.map((item) =>
+        item.id === movimentoInsumo.id ? { ...item, ...updated } : item
+      ));
+      setOpenMovimento(false);
+      setSnack({
+        open: true,
+        sev: "success",
+        msg: movimentoForm.tipo === "inventario"
+          ? "Contagem de inventário registrada e saldo atualizado."
+          : "Movimento registrado no histórico do insumo.",
+      });
+    } catch (err) {
+      setSnack({ open: true, sev: "error", msg: pickApiMessage(err, "Falha ao registrar movimento.") });
+    } finally {
+      setMovimentoSaving(false);
+    }
+  };
+
+  const abrirHistorico = async (insumo) => {
+    setHistoricoInsumo(insumo);
+    setHistoricoMovimentos([]);
+    setOpenHistorico(true);
+    setHistoricoLoading(true);
+    try {
+      const response = await api.get(`/insumos/${insumo.id}/movimentos`);
+      setHistoricoMovimentos(Array.isArray(response.data?.data) ? response.data.data : []);
+    } catch (err) {
+      setSnack({ open: true, sev: "error", msg: pickApiMessage(err, "Falha ao carregar histórico.") });
+    } finally {
+      setHistoricoLoading(false);
     }
   };
 
@@ -927,6 +1041,14 @@ export default function Estoque() {
     [insumos]
   );
 
+  const estoqueResumo = useMemo(() => ({
+    insumos: insumos.length,
+    receitas: receitas.length,
+    alertas: insumosAbaixoMinimo.length,
+    valor: insumos.reduce((total, insumo) =>
+      total + Number(insumo.quantidadeBase || 0) * Number(insumo.costBase || 0), 0),
+  }), [insumos, insumosAbaixoMinimo.length, receitas.length]);
+
   // meta por receita (para compras)
   const [metaPorReceita, setMetaPorReceita] = useState({});
 
@@ -934,7 +1056,7 @@ export default function Estoque() {
     setMetaPorReceita((prev) => {
       const next = { ...prev };
       receitas.forEach((r) => {
-        if (next[r.id] === undefined) next[r.id] = 100;
+        if (next[r.id] === undefined) next[r.id] = 0;
       });
       Object.keys(next).forEach((k) => {
         if (!receitas.some((r) => r.id === k)) delete next[k];
@@ -1157,6 +1279,39 @@ export default function Estoque() {
           </Stack>
         </Stack>
 
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "repeat(2,minmax(0,1fr))", md: "repeat(4,minmax(0,1fr))" },
+            gap: 1,
+            mt: 2,
+          }}
+        >
+          {[
+            ["Insumos ativos", estoqueResumo.insumos, "Itens controlados"],
+            ["Receitas", estoqueResumo.receitas, "Com baixa automática"],
+            ["Alertas", estoqueResumo.alertas, estoqueResumo.alertas ? "Precisam de reposição" : "Estoque saudável"],
+            ["Valor em estoque", formatBRL(estoqueResumo.valor), "Com custos cadastrados"],
+          ].map(([label, value, hint], index) => (
+            <Paper
+              key={label}
+              elevation={0}
+              sx={{
+                p: 1.3,
+                borderRadius: 3,
+                bgcolor: index === 2 && estoqueResumo.alertas ? "rgba(239,68,68,.06)" : "rgba(255,255,255,.72)",
+                border: index === 2 && estoqueResumo.alertas ? "1px solid rgba(239,68,68,.16)" : "1px solid rgba(255,255,255,.8)",
+              }}
+            >
+              <Typography sx={{ color: "#64748b", fontSize: 10.8, fontWeight: 850 }}>{label}</Typography>
+              <Typography sx={{ color: index === 2 && estoqueResumo.alertas ? "#b91c1c" : "#0f172a", fontSize: 20, fontWeight: 950 }}>
+                {value}
+              </Typography>
+              <Typography sx={{ color: "#94a3b8", fontSize: 10.2 }}>{hint}</Typography>
+            </Paper>
+          ))}
+        </Box>
+
         <Box sx={{ mt: 2 }}>
           <Tabs
             value={tab}
@@ -1183,6 +1338,8 @@ export default function Estoque() {
           formatQtd={formatQtd}
           onEdit={openEditarInsumo}
           onRemove={removerInsumo}
+          onMove={abrirMovimento}
+          onHistory={abrirHistorico}
         />
       )}
 
@@ -1707,13 +1864,259 @@ export default function Estoque() {
         </DialogActions>
       </Dialog>
 
+      {/* ------------------ MOVIMENTAÇÃO DE ESTOQUE ------------------ */}
+      <Dialog open={openMovimento} onClose={() => !movimentoSaving && setOpenMovimento(false)} fullWidth maxWidth="sm">
+        <DialogTitle sx={{ fontWeight: 950 }}>
+          Movimentar estoque
+          <IconButton
+            aria-label="Fechar movimentação"
+            onClick={() => setOpenMovimento(false)}
+            disabled={movimentoSaving}
+            sx={{ position: "absolute", right: 10, top: 10 }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack gap={2}>
+            <Paper
+              elevation={0}
+              sx={{
+                p: 1.6,
+                borderRadius: 3,
+                color: "#fff",
+                background: "linear-gradient(125deg,#101827,#2a214d 58%,#7a2255) !important",
+              }}
+            >
+              <Stack direction="row" alignItems="center" gap={1.2}>
+                <Box sx={{ width: 40, height: 40, borderRadius: 2.5, display: "grid", placeItems: "center", bgcolor: "rgba(255,255,255,.12)" }}>
+                  <SyncAltRoundedIcon />
+                </Box>
+                <Box>
+                  <Typography sx={{ fontWeight: 950 }}>{movimentoInsumo?.nome || "Insumo"}</Typography>
+                  <Typography sx={{ color: "rgba(255,255,255,.7)", fontSize: 12 }}>
+                    Saldo atual: {movimentoInsumo
+                      ? formatQtd(fromBase(movimentoInsumo.quantidadeBase, movimentoInsumo.unidadePadrao), movimentoInsumo.unidadePadrao)
+                      : "—"}
+                  </Typography>
+                </Box>
+              </Stack>
+            </Paper>
+
+            <FormControl fullWidth>
+              <InputLabel>Tipo do movimento</InputLabel>
+              <Select
+                label="Tipo do movimento"
+                value={movimentoForm.tipo}
+                onChange={(event) => setMovimentoForm((current) => ({ ...current, tipo: event.target.value, quantidade: "" }))}
+              >
+                <MenuItem value="compra">Compra / reposição</MenuItem>
+                <MenuItem value="entrada">Entrada manual</MenuItem>
+                <MenuItem value="saida">Saída manual</MenuItem>
+                <MenuItem value="perda">Perda / desperdício</MenuItem>
+                <MenuItem value="ajuste">Ajustar para um novo saldo</MenuItem>
+                <MenuItem value="inventario">Contagem de inventário</MenuItem>
+              </Select>
+            </FormControl>
+
+            {movimentoForm.tipo === "perda" && (
+              <Alert severity="warning" sx={{ borderRadius: 3 }}>
+                Registre o motivo da perda para manter o histórico auditável.
+              </Alert>
+            )}
+            {["ajuste", "inventario"].includes(movimentoForm.tipo) && (
+              <Alert severity="info" sx={{ borderRadius: 3 }}>
+                Informe o saldo físico contado. O MOVYO calculará automaticamente a diferença.
+              </Alert>
+            )}
+
+            <Stack direction={{ xs: "column", sm: "row" }} gap={1.5}>
+              <TextField
+                fullWidth
+                autoFocus
+                label={["ajuste", "inventario"].includes(movimentoForm.tipo) ? "Novo saldo contado" : "Quantidade"}
+                value={movimentoForm.quantidade}
+                onChange={(event) => setMovimentoForm((current) => ({
+                  ...current,
+                  quantidade: sanitizeBRDecimalInput(event.target.value, { maxDecimals: 4 }),
+                }))}
+                inputMode="decimal"
+                placeholder="Ex: 10,5"
+              />
+              <FormControl sx={{ minWidth: { sm: 150 } }}>
+                <InputLabel>Unidade</InputLabel>
+                <Select
+                  label="Unidade"
+                  value={movimentoForm.unidade}
+                  onChange={(event) => setMovimentoForm((current) => ({ ...current, unidade: event.target.value }))}
+                >
+                  {costUnitOptionsByUnidadePadrao(movimentoInsumo?.unidadePadrao || "kg").map((unit) => (
+                    <MenuItem key={unit} value={unit}>{unit === "l" ? "litro" : unit === "un" ? "unidade" : unit}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Stack>
+
+            {["compra", "entrada"].includes(movimentoForm.tipo) && (
+              <TextField
+                label={`Custo por ${movimentoInsumo?.baseUnit || baseFromUnidade(movimentoInsumo?.unidadePadrao || "kg")} (opcional)`}
+                value={movimentoForm.custoUnitarioBase}
+                onChange={(event) => setMovimentoForm((current) => ({
+                  ...current,
+                  custoUnitarioBase: sanitizeBRDecimalInput(event.target.value, { maxDecimals: 4 }),
+                }))}
+                inputMode="decimal"
+                helperText="O valor fica registrado neste movimento para conferência."
+              />
+            )}
+
+            <TextField
+              label={movimentoForm.tipo === "perda" ? "Motivo da perda" : "Observação"}
+              value={movimentoForm.observacao}
+              onChange={(event) => setMovimentoForm((current) => ({ ...current, observacao: event.target.value }))}
+              multiline
+              minRows={2}
+              required={movimentoForm.tipo === "perda"}
+              placeholder={movimentoForm.tipo === "perda" ? "Ex: produto vencido, avaria ou erro de preparo" : "Ex: nota fiscal, fornecedor ou responsável"}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setOpenMovimento(false)} disabled={movimentoSaving}>Cancelar</Button>
+          <Button
+            variant="contained"
+            onClick={salvarMovimento}
+            disabled={movimentoSaving || !movimentoForm.quantidade || (movimentoForm.tipo === "perda" && !movimentoForm.observacao.trim())}
+            startIcon={movimentoSaving ? <CircularProgress size={16} color="inherit" /> : <SyncAltRoundedIcon />}
+          >
+            {movimentoSaving ? "Registrando..." : "Registrar movimento"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* ------------------ HISTÓRICO DO INSUMO ------------------ */}
+      <Dialog open={openHistorico} onClose={() => setOpenHistorico(false)} fullWidth maxWidth="md">
+        <DialogTitle sx={{ fontWeight: 950 }}>
+          Histórico do insumo
+          <IconButton aria-label="Fechar histórico" onClick={() => setOpenHistorico(false)} sx={{ position: "absolute", right: 10, top: 10 }}>
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" gap={1.2} sx={{ mb: 1.5 }}>
+            <Box>
+              <Stack direction="row" gap={0.8} alignItems="center">
+                <HistoryRoundedIcon sx={{ color: "#7c3aed" }} />
+                <Typography sx={{ fontSize: 18, fontWeight: 950 }}>{historicoInsumo?.nome || "Insumo"}</Typography>
+              </Stack>
+              <Typography sx={{ color: "#64748b", fontSize: 12 }}>
+                Entradas, perdas, inventários e baixas automáticas ficam registrados aqui.
+              </Typography>
+            </Box>
+            <Chip
+              color="primary"
+              variant="outlined"
+              label={`Saldo atual: ${historicoInsumo
+                ? formatQtd(fromBase(
+                    insumos.find((item) => item.id === historicoInsumo.id)?.quantidadeBase ?? historicoInsumo.quantidadeBase,
+                    historicoInsumo.unidadePadrao
+                  ), historicoInsumo.unidadePadrao)
+                : "—"}`}
+            />
+          </Stack>
+
+          {historicoLoading ? (
+            <Box sx={{ minHeight: 260, display: "grid", placeItems: "center" }}>
+              <Stack alignItems="center" gap={1}>
+                <CircularProgress />
+                <Typography sx={{ color: "#64748b", fontSize: 12 }}>Carregando movimentações...</Typography>
+              </Stack>
+            </Box>
+          ) : (
+            <Box sx={{ overflowX: "auto", border: "1px solid #edf0f4", borderRadius: 3 }}>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={{ fontWeight: 900 }}>Data</TableCell>
+                    <TableCell sx={{ fontWeight: 900 }}>Tipo / origem</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 900 }}>Movimento</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 900 }}>Saldo posterior</TableCell>
+                    <TableCell sx={{ fontWeight: 900 }}>Observação</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {historicoMovimentos.map((movimento, index) => {
+                    const detalhes = objectValue(movimento.detalhes);
+                    const quantidadeBase = Number(movimento.quantidadeBase || 0);
+                    const unit = historicoInsumo?.unidadePadrao || "kg";
+                    const typeColor = quantidadeBase < 0 ? "error" : movimento.tipo === "inventario" || movimento.tipo === "ajuste" ? "warning" : "success";
+                    return (
+                      <TableRow key={movimento._id || movimento.id || index} hover>
+                        <TableCell>
+                          <Typography sx={{ fontSize: 11.5, fontWeight: 850 }}>
+                            {movimento.data ? new Date(movimento.data).toLocaleString("pt-BR") : "—"}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Chip size="small" color={typeColor} variant="outlined" label={String(movimento.tipo || "movimento").replace(/_/g, " ")} />
+                          <Typography sx={{ color: "#64748b", fontSize: 10.5, mt: 0.35 }}>{movimento.origem || "manual"}</Typography>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Typography sx={{ color: quantidadeBase < 0 ? "#b91c1c" : "#15803d", fontWeight: 950 }}>
+                            {quantidadeBase > 0 ? "+" : ""}
+                            {formatQtd(fromBase(quantidadeBase, unit), unit)}
+                          </Typography>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Typography sx={{ fontWeight: 900 }}>
+                            {detalhes.saldoPosterior !== undefined
+                              ? formatQtd(fromBase(detalhes.saldoPosterior, unit), unit)
+                              : "—"}
+                          </Typography>
+                        </TableCell>
+                        <TableCell sx={{ maxWidth: 260 }}>
+                          <Typography sx={{ fontSize: 11.5 }}>{movimento.observacao || "Sem observação"}</Typography>
+                          {movimento.referenciaId && (
+                            <Typography noWrap sx={{ color: "#94a3b8", fontSize: 10 }}>Ref. {movimento.referenciaId}</Typography>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  {!historicoMovimentos.length && (
+                    <TableRow>
+                      <TableCell colSpan={5}>
+                        <Box sx={{ py: 5, textAlign: "center" }}>
+                          <HistoryRoundedIcon sx={{ color: "#94a3b8", fontSize: 36 }} />
+                          <Typography sx={{ mt: 0.7, fontWeight: 950 }}>Nenhuma movimentação registrada</Typography>
+                          <Typography sx={{ color: "#64748b", fontSize: 12 }}>O histórico começará no próximo ajuste ou consumo.</Typography>
+                        </Box>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setOpenHistorico(false)}>Fechar</Button>
+          <Button variant="contained" startIcon={<SyncAltRoundedIcon />} onClick={() => {
+            setOpenHistorico(false);
+            abrirMovimento(insumos.find((item) => item.id === historicoInsumo?.id) || historicoInsumo);
+          }}>
+            Novo movimento
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <Snackbar
         open={snack.open}
-        autoHideDuration={2600}
+        autoHideDuration={4500}
         onClose={() => setSnack((s) => ({ ...s, open: false }))}
         anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
       >
-        <Alert severity={snack.sev} onClose={() => setSnack((s) => ({ ...s, open: false }))} sx={{ borderRadius: 2 }}>
+        <Alert severity={snack.sev} variant="filled" onClose={() => setSnack((s) => ({ ...s, open: false }))} sx={{ borderRadius: 2 }}>
           {snack.msg}
         </Alert>
       </Snackbar>

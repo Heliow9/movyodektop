@@ -53,6 +53,7 @@ import PrintIcon from "@mui/icons-material/Print";
 
 import axios from "axios";
 import { io } from "socket.io-client";
+import { PRINT_SERVICE_TOKEN } from "../services/printProfiles";
 
 const PRINT_SERVICE_URL = "http://localhost:9100";
 
@@ -678,8 +679,11 @@ function ModalConfigProdutoComanda({ open, onClose, produto, onConfirm, restaura
       const requiredCount = produto.maxSabores || 2;
 
       if (produto.saboresDisponiveis?.length > 1) {
-        if (saboresSelecionados.length !== requiredCount) {
-          return `Selecione exatamente ${requiredCount} sabor(es).`;
+        if (saboresSelecionados.length < 1) {
+          return "Selecione pelo menos 1 sabor.";
+        }
+        if (saboresSelecionados.length > requiredCount) {
+          return `Selecione no maximo ${requiredCount} sabor(es).`;
         }
       } else if (produto.saboresDisponiveis?.length === 1 && saboresSelecionados.length !== 1) {
         return "Selecione o sabor da pizza.";
@@ -717,6 +721,10 @@ function ModalConfigProdutoComanda({ open, onClose, produto, onConfirm, restaura
       produtoId: produto._id,
       imagem: produto.imagem,
       categoriaType: produto.categoriaType,
+      categoriaNome: produto.categoria?.nome || produto.categoriaNome || "",
+      categoria: produto.categoria || null,
+      setorImpressao: produto.setorImpressao || "auto",
+      imprimeNaCozinha: produto.imprimeNaCozinha !== false && produto.imprimir !== false,
 
       saboresSelecionados,
       bordaSelecionada:
@@ -858,7 +866,7 @@ function ModalConfigProdutoComanda({ open, onClose, produto, onConfirm, restaura
           {isPizza && produto.saboresDisponiveis?.length > 0 && (
             <Box sx={{ mt: 2 }}>
               <Typography variant="subtitle1" fontWeight={900} gutterBottom>
-                Sabores {isPizzaMultiSabor ? `(escolha exatamente ${maxSabores})` : ""}
+                Sabores {isPizzaMultiSabor ? `(escolha ate ${maxSabores})` : ""}
               </Typography>
 
               {produto.saboresDisponiveis.length === 1 || maxSabores === 1 ? (
@@ -1126,10 +1134,10 @@ function ModalConfigProdutoComanda({ open, onClose, produto, onConfirm, restaura
 
       <Snackbar
         open={showSnackbar}
-        autoHideDuration={1500}
+        autoHideDuration={4200}
         onClose={() => setShowSnackbar(false)}
         message="Item adicionado!"
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        anchorOrigin={{ vertical: "top", horizontal: "right" }}
       />
     </>
   );
@@ -1818,6 +1826,7 @@ export default function ModalComandaMesa({
     () =>
       io(PRINT_SERVICE_URL, {
         transports: ["websocket"],
+        auth: { client: "movyo-desktop", token: PRINT_SERVICE_TOKEN },
         autoConnect: false,
         reconnection: true,
         reconnectionAttempts: Infinity,
@@ -3163,9 +3172,9 @@ export default function ModalComandaMesa({
       {/* ✅ NOTIFICAÇÃO */}
       <Snackbar
         open={notifyOpen}
-        autoHideDuration={2500}
+        autoHideDuration={4500}
         onClose={() => setNotifyOpen(false)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        anchorOrigin={{ vertical: "top", horizontal: "right" }}
       >
         <Alert
           severity={String(notifyMsg || "").startsWith("❌") ? "error" : "success"}

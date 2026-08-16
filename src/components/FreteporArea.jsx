@@ -29,12 +29,36 @@ import MapboxDraw from "@mapbox/mapbox-gl-draw";
 import "mapbox-gl/dist/mapbox-gl.css";
 import "@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css";
 
+const getAuthHeaders = () => {
+  const token = String(
+    localStorage.getItem("_token") ||
+      localStorage.getItem("tokenRestaurante") ||
+      ""
+  ).trim();
+
+  if (!token) return {};
+
+  return {
+    Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}`,
+  };
+};
+
+const readApiError = async (res, fallback) => {
+  try {
+    const data = await res.json();
+    return data?.message || data?.mensagem || data?.error || fallback;
+  } catch {
+    return fallback;
+  }
+};
+
 const FretePorArea = ({
   mockAreas,
   setMockAreas,
   restauranteId,
   API_URL,
   setSnackbar,
+  onAfterSave,
 }) => {
   const [valorArea, setValorArea] = useState(0);
   const [multiplasAreas, setMultiplasAreas] = useState(false);
@@ -360,20 +384,25 @@ const FretePorArea = ({
     const areasFinal = [...mockAreas, ...novas];
 
     try {
-      await fetch(`${API_URL}/api/frete/area/${restauranteId}`, {
+      const res = await fetch(`${API_URL}/api/frete/area/${restauranteId}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({
           areas: areasFinal,
           tipo: "area",
         }),
       });
 
+      if (!res.ok) {
+        throw new Error(await readApiError(res, "Erro ao salvar areas"));
+      }
+
       setMockAreas(areasFinal);
       setValoresAreas({});
       valoresAreasRef.current = {};
       setValorArea(0);
       setModoDesenhoAtivo(false);
+      await onAfterSave?.();
 
       setSnackbar({
         open: true,
@@ -387,7 +416,7 @@ const FretePorArea = ({
       console.error("Erro ao salvar dados de frete", err);
       setSnackbar({
         open: true,
-        message: "Erro ao salvar áreas",
+        message: err.message || "Erro ao salvar áreas",
         severity: "error",
       });
     }
@@ -415,18 +444,24 @@ const FretePorArea = ({
       nome: editNome,
       valor: parseFloat(editValor),
     };
-    setMockAreas(atualizadas);
-    setEditDialogOpen(false);
-
     try {
-      await fetch(`${API_URL}/api/frete/area/${restauranteId}/${editIndex}`, {
+      const res = await fetch(`${API_URL}/api/frete/area/${restauranteId}/${editIndex}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({
           nome: editNome,
           valor: parseFloat(editValor),
         }),
       });
+
+      if (!res.ok) {
+        throw new Error(await readApiError(res, "Erro ao atualizar area"));
+      }
+
+      setMockAreas(atualizadas);
+      setEditDialogOpen(false);
+      await onAfterSave?.();
+
       setSnackbar({
         open: true,
         message: "Área atualizada com sucesso!",
@@ -436,7 +471,7 @@ const FretePorArea = ({
       console.error("Erro ao atualizar área", err);
       setSnackbar({
         open: true,
-        message: "Erro ao atualizar área",
+        message: err.message || "Erro ao atualizar área",
         severity: "error",
       });
     }
@@ -451,13 +486,21 @@ const FretePorArea = ({
     if (index === null) return;
 
     const atualizadas = mockAreas.filter((_, i) => i !== index);
-    setMockAreas(atualizadas);
-    setDeleteIndex(null);
 
     try {
-      await fetch(`${API_URL}/api/frete/area/${restauranteId}/${index}`, {
+      const res = await fetch(`${API_URL}/api/frete/area/${restauranteId}/${index}`, {
         method: "DELETE",
+        headers: getAuthHeaders(),
       });
+
+      if (!res.ok) {
+        throw new Error(await readApiError(res, "Erro ao deletar area"));
+      }
+
+      setMockAreas(atualizadas);
+      setDeleteIndex(null);
+      await onAfterSave?.();
+
       setSnackbar({
         open: true,
         message: "Área deletada.",
@@ -467,7 +510,7 @@ const FretePorArea = ({
       console.error("Erro ao deletar área", err);
       setSnackbar({
         open: true,
-        message: "Erro ao deletar área",
+        message: err.message || "Erro ao deletar área",
         severity: "error",
       });
     }

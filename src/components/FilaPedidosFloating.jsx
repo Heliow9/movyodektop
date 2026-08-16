@@ -713,9 +713,9 @@ export default function FilaPedidosFloating({
       {/* Snackbar */}
       <Snackbar
         open={snack.open}
-        autoHideDuration={3000}
+        autoHideDuration={4500}
         onClose={closeSnack}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        anchorOrigin={{ vertical: "top", horizontal: "right" }}
       >
         <Alert onClose={closeSnack} severity={snack.severity} variant="filled" sx={{ fontWeight: 900 }}>
           {snack.msg}

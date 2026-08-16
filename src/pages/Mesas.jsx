@@ -907,9 +907,9 @@ export default function Mesas() {
       {/* ✅ Snackbar global de notificação */}
       <Snackbar
         open={snack.open}
-        autoHideDuration={2600}
+        autoHideDuration={4500}
         onClose={() => setSnack((p) => ({ ...p, open: false }))}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        anchorOrigin={{ vertical: "top", horizontal: "right" }}
       >
         <Alert
           severity={snack.severity}

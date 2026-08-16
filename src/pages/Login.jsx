@@ -23,8 +23,19 @@ import {
   getRestauranteAccessBlockMessage,
   pickRestauranteFromPayload,
 } from "../utils/licenseGuard";
+import { saveStoredPlan } from "../utils/planRules";
 // use a logo que você quiser aqui (pode trocar o arquivo depois)
 import Logo from "../assets/logo.png";
+
+// Cliente isolado para autenticação: não herda os headers globais do Desktop.
+// Isso evita preflight CORS desnecessário na rota pública de login.
+const loginApi = axios.create({
+  timeout: 20000,
+  headers: {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+  },
+});
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -36,10 +47,11 @@ const Login = () => {
 
   // Mensagem trazida pelo bloqueio global antes do retorno ao login.
   useEffect(() => {
-    const accessMessage = sessionStorage.getItem("movyoAccessBlockMessage");
+    const accessMessage = sessionStorage.getItem("movyoAccessBlockMessage") || sessionStorage.getItem("movyoLoginMessage");
     if (accessMessage) {
       setErro(accessMessage);
       sessionStorage.removeItem("movyoAccessBlockMessage");
+      sessionStorage.removeItem("movyoLoginMessage");
     }
   }, []);
 
@@ -53,16 +65,17 @@ const Login = () => {
     setLoading(true);
 
     try {
-      const res = await axios.post(`${API_URL}/api/restaurantes/login`, {
+      const res = await loginApi.post(`${API_URL}/api/restaurantes/login`, {
         email: email.trim(),
         senha,
       });
 
       const token = res?.data?.token;
+      const refreshToken = res?.data?.refreshToken;
       const restaurante = pickRestauranteFromPayload(res?.data) || res?.data?.restaurante;
       const restauranteId = restaurante?._id || restaurante?.id || res?.data?.restauranteId;
 
-      if (!token || !restauranteId) {
+      if (!token || !refreshToken || !restauranteId) {
         throw new Error("A API não retornou os dados completos da sessão.");
       }
 
@@ -70,6 +83,7 @@ const Login = () => {
       if (blockMessage) {
         localStorage.removeItem("_id");
         localStorage.removeItem("_token");
+        localStorage.removeItem("_refreshToken");
         await window.electron?.limparSessao?.();
         setErro(blockMessage);
         return;
@@ -77,12 +91,15 @@ const Login = () => {
 
       const sessionData = {
         token,
+        refreshToken,
         restauranteId,
         nome: restaurante?.nome || restaurante?.nomeFantasia || "",
       };
 
       localStorage.setItem("_id", restauranteId);
       localStorage.setItem("_token", token);
+      localStorage.setItem("_refreshToken", refreshToken);
+      saveStoredPlan(restaurante);
       window.dispatchEvent(new Event("movyo:auth-changed"));
 
       if (window.electron?.salvarSessao) {
@@ -95,6 +112,7 @@ const Login = () => {
         } else {
           localStorage.removeItem("_id");
           localStorage.removeItem("_token");
+          localStorage.removeItem("_refreshToken");
           window.dispatchEvent(new Event("movyo:auth-changed"));
           setErro("Erro ao salvar sessão.");
         }
@@ -109,6 +127,7 @@ const Login = () => {
       if (blockMessage) {
         localStorage.removeItem("_id");
         localStorage.removeItem("_token");
+        localStorage.removeItem("_refreshToken");
         await window.electron?.limparSessao?.();
         window.dispatchEvent(new Event("movyo:auth-changed"));
         setErro(blockMessage);
@@ -328,7 +347,7 @@ const Login = () => {
                 py: 1.4,
                 fontWeight: 700,
                 fontSize: "0.95rem",
-                borderRadius: 999,
+                borderRadius: 3,
                 background:
                   "linear-gradient(135deg, #ff3b8a 0%, #ff9b2d 100%)",
                 color: "#fff",
@@ -373,14 +392,14 @@ const Login = () => {
             open={Boolean(erro)}
             autoHideDuration={8000}
             onClose={() => setErro("")}
-            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+            anchorOrigin={{ vertical: "top", horizontal: "center" }}
           >
             <Alert
               onClose={() => setErro("")}
               severity="error"
               variant="filled"
               sx={{
-                borderRadius: 999,
+                borderRadius: 3,
                 boxShadow: "0 10px 24px rgba(0,0,0,0.3)",
                 px: 2.5,
               }}
