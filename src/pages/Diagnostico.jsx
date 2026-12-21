@@ -38,7 +38,7 @@ import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
 import SecurityRoundedIcon from "@mui/icons-material/SecurityRounded";
 import QueueRoundedIcon from "@mui/icons-material/QueueRounded";
 import { useNavigate } from "react-router-dom";
-import { API_URL, fetchCaixaAtual, fetchMe } from "../services/api";
+import { API_URL, fetchCaixaAtual } from "../services/api";
 import {
   cancelPrintJob,
   clearFinishedPrintJobs,
@@ -52,6 +52,12 @@ import { readPrintOperationSettings } from "../services/printProfiles";
 import { checkPrintServiceHealth } from "../services/printServiceHealth";
 import { SOCKET_STATUS_EVENT } from "../services/sockets";
 import { getOfflineGrace } from "../utils/offlineLicense";
+import TerminalServerPicker from "../components/TerminalServerPicker";
+import DatabaseMaintenance from "../components/DatabaseMaintenance";
+import ConfigurarServidorLocal from "../components/ConfigurarServidorLocal";
+import RetornarNuvem from "../components/RetornarNuvem";
+import { getOperationalDiagnostic, pairDesktopStoreSession } from "../services/operationalConnection";
+import { getStoredRestaurantePlano } from "../utils/planRules";
 
 const UPDATE_LABELS = {
   idle: "Aguardando",
@@ -64,6 +70,8 @@ const UPDATE_LABELS = {
   development: "Modo desenvolvimento",
   error: "Falha na atualização",
 };
+
+const INSTALLATION_LABELS = { cloud: "Nuvem", server: "Servidor", terminal: "Terminal" };
 
 const DESTINATION_LABELS = {
   cliente: "Cliente",
@@ -179,6 +187,9 @@ export default function Diagnostico() {
   const restauranteId = String(localStorage.getItem("_id") || "");
   const [diag, setDiag] = useState(null);
   const [apiState, setApiState] = useState({ status: "verificando" });
+  const [reactivating, setReactivating] = useState(false);
+  const [reactivationMessage, setReactivationMessage] = useState("");
+  const [operationState, setOperationState] = useState({ mode: "checking" });
   const [socket, setSocket] = useState({ status: "desconhecido" });
   const [queue, setQueue] = useState(() => getPrintQueueStatus());
   const [printService, setPrintService] = useState({ status: "verificando" });
@@ -193,12 +204,15 @@ export default function Diagnostico() {
     const diagnostic = await window.electron?.obterDiagnostico?.();
     setDiag(diagnostic || null);
 
-    const started = Date.now();
     try {
-      await fetchMe(localStorage.getItem("_token"));
-      setApiState({ status: "online", ms: Date.now() - started });
-    } catch (error) {
-      setApiState({ status: "erro", error: error?.response?.data?.message || error?.message || "API indisponível" });
+      const state = await getOperationalDiagnostic(restauranteId);
+      setOperationState(state);
+      setApiState(state.cloudStatus >= 200 && state.cloudStatus < 500
+        ? { status: "online", ms: state.cloudMs }
+        : { status: "erro", error: "API externa indisponível" });
+    } catch {
+      setOperationState({ mode: "unknown" });
+      setApiState({ status: "erro", error: "Não foi possível confirmar o estado da operação" });
     }
 
     const printHealth = await checkPrintServiceHealth({ timeoutMs: 2500, socketFallback: true });
@@ -239,6 +253,22 @@ export default function Diagnostico() {
     };
   }, [load]);
 
+  async function reactivateLocal() {
+    setReactivating(true);
+    setReactivationMessage("");
+    try {
+      await pairDesktopStoreSession({restaurantId,token:localStorage.getItem("_token"),reactivate:true});
+      const state = await getOperationalDiagnostic(restauranteId);
+      setOperationState(state);
+      setReactivationMessage(state.mode === "local" && state.accessible
+        ? "Servidor local reativado com o histórico atualizado."
+        : "Reativação em andamento. Mantenha a conexão até finalizar.");
+      await load();
+    } catch (error) {
+      setReactivationMessage(error?.response?.data?.mensagem || error?.message || "Reativação pendente.");
+    } finally { setReactivating(false); }
+  }
+
   const serviceCommand = useCallback(async (type) => {
     setServiceAction(type);
     const action = type === "repair"
@@ -266,6 +296,13 @@ export default function Diagnostico() {
   const printers = printService?.printers?.length ? printService.printers : (diag?.printers || []);
   const defaultPrinter = printers.find((printer) => printer.isDefault)?.name;
   const updater = diag?.updater || {};
+  const installation = diag?.installation || window.movyoInstall || {};
+  const localMode = ["server", "terminal"].includes(installation.role);
+  const localApiLabel = { online: "Online", offline: "Sem resposta" }[installation.localApi] || "Verificando";
+  const database = installation.databaseInfo;
+  const databaseLabel = {
+    ready: "Conectado", unavailable: "Indisponível", unknown: "Sem leitura",
+  }[installation.database] || "Verificando";
   const updaterLabel = updater.status === "downloading"
     ? `${UPDATE_LABELS[updater.status]} · ${updater.progress || 0}%`
     : updater.availableVersion && ["available", "ready"].includes(updater.status)
@@ -273,14 +310,15 @@ export default function Diagnostico() {
       : UPDATE_LABELS[updater.status] || updater.status || "—";
 
   const checks = useMemo(() => [
-    { ok: navigator.onLine, important: true },
-    { ok: apiState.status === "online", important: true },
+    { ok: navigator.onLine, important: operationState.mode !== "local" || !operationState.accessible },
+    { ok: apiState.status === "online", important: operationState.mode !== "local" || !operationState.accessible },
+    { ok: operationState.mode === "cloud" || (operationState.mode === "local" && operationState.accessible), important: true },
     { ok: printService.status === "online", important: true },
     { ok: queue.falhas === 0, important: true },
     { ok: caixa.status === "online", important: false },
     { ok: printers.length > 0, important: false },
     { ok: grace.allowed, important: false },
-  ], [apiState.status, caixa.status, grace.allowed, printService.status, printers.length, queue.falhas]);
+  ], [apiState.status, caixa.status, grace.allowed, printService.status, printers.length, queue.falhas, operationState.mode, operationState.accessible]);
 
   const score = Math.round((checks.filter((item) => item.ok).length / checks.length) * 100);
   const critical = checks.some((item) => item.important && !item.ok);
@@ -288,15 +326,15 @@ export default function Diagnostico() {
 
   const issues = useMemo(() => {
     const list = [];
-    if (!navigator.onLine) list.push({ severity: "error", title: "Computador sem internet", detail: "Os pedidos continuam locais, mas a sincronização depende da conexão.", actionLabel: "Verificar novamente", onAction: load });
-    if (apiState.status !== "online") list.push({ severity: "error", title: "API do MOVYO indisponível", detail: apiState.error || "Não foi possível validar a conexão com o servidor.", actionLabel: "Tentar novamente", onAction: load });
+    if (!navigator.onLine) list.push({ severity: "error", title: "Computador sem internet", detail: operationState.mode === "local" && operationState.accessible ? "A operação local está disponível. A sincronização depende da internet." : "A continuidade das vendas depende da autoridade de operação e da conexão com o servidor responsável.", actionLabel: "Verificar novamente", onAction: load });
+    if (apiState.status !== "online") list.push({ severity: operationState.mode === "local" && operationState.accessible ? "warn" : "error", title: "API externa do MV Sistemas indisponível", detail: apiState.error || "Não foi possível validar a conexão com o servidor.", actionLabel: "Tentar novamente", onAction: load });
     if (printService.status === "offline") list.push({ severity: "error", title: "Serviço local de impressão offline", detail: "As vias ficam na fila até o serviço voltar.", actionLabel: "Reiniciar serviço", onAction: () => serviceCommand("restart") });
     if (queue.falhas > 0) list.push({ severity: "error", title: `${queue.falhas} impressão(ões) com falha`, detail: "Revise a impressora e reenvie as vias abaixo.", actionLabel: "Repetir falhas", onAction: retryAllFailedPrintJobs });
     if (queue.pendentes > 0) list.push({ severity: "warn", title: `${queue.pendentes} impressão(ões) aguardando`, detail: `A mais antiga está na fila há ${durationFrom(queue.maisAntigoPendenteEm)}.`, actionLabel: "Processar agora", onAction: processPrintQueue });
     if (!printers.length) list.push({ severity: "warn", title: "Nenhuma impressora detectada", detail: "Confirme o cabo, o driver do Windows e a instalação do equipamento.", actionLabel: "Configurar impressão", onAction: () => navigate("/configuracoes", { state: { tab: 4 } }) });
     if (!caixa.aberto) list.push({ severity: "warn", title: "Caixa fechado", detail: "Pedidos de balcão e lançamentos financeiros ficam bloqueados.", actionLabel: "Abrir caixa", onAction: () => navigate("/caixa") });
     return list;
-  }, [apiState.error, apiState.status, caixa.aberto, load, navigate, printService.status, printers.length, queue.falhas, queue.maisAntigoPendenteEm, queue.pendentes, serviceCommand]);
+  }, [apiState.error, apiState.status, caixa.aberto, load, navigate, printService.status, printers.length, queue.falhas, queue.maisAntigoPendenteEm, queue.pendentes, serviceCommand, operationState.mode, operationState.accessible]);
 
   const filteredJobs = useMemo(() => {
     const list = [...(queue.items || [])].sort((a, b) =>
@@ -319,7 +357,7 @@ export default function Diagnostico() {
             p: { xs: 2.2, md: 3 },
             borderRadius: 5,
             color: "white",
-            background: "linear-gradient(125deg,#101827 0%,#202043 52%,#6d1d50 100%) !important",
+            background: "linear-gradient(125deg,#101827 0%,#123C55 52%,#075039 100%) !important",
             boxShadow: "0 26px 70px rgba(15,23,42,.2)",
             "&::after": {
               content: '""',
@@ -329,13 +367,13 @@ export default function Diagnostico() {
               borderRadius: "50%",
               right: -85,
               top: -170,
-              background: "linear-gradient(135deg,rgba(255,59,138,.6),rgba(255,155,45,.56))",
+              background: "linear-gradient(135deg,rgba(8,114,70,.6),rgba(7,50,89,.56))",
             },
           }}
         >
           <Stack direction={{ xs: "column", lg: "row" }} justifyContent="space-between" gap={2.5} sx={{ position: "relative", zIndex: 1 }}>
             <Box>
-              <Chip icon={<SecurityRoundedIcon />} label="Central de saúde da operação" sx={{ color: "white", bgcolor: "rgba(255,255,255,.12)", "& .MuiChip-icon": { color: "#ffb15c" } }} />
+              <Chip icon={<SecurityRoundedIcon />} label="Central de saúde da operação" sx={{ color: "white", bgcolor: "rgba(255,255,255,.12)", "& .MuiChip-icon": { color: "#6CE6A4" } }} />
               <Typography sx={{ mt: 1.2, fontSize: { xs: 28, md: 37 }, fontWeight: 950, letterSpacing: -1.2 }}>
                 Tudo funcionando para vender
               </Typography>
@@ -392,7 +430,7 @@ export default function Diagnostico() {
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,minmax(0,1fr))", xl: "repeat(4,minmax(0,1fr))" }, gap: 1.5, mt: 2 }}>
           <HealthCard
             icon={<CloudDoneRoundedIcon />}
-            label="Servidor MOVYO"
+            label="API externa do MV Sistemas"
             value={apiState.status === "online" ? `Online · ${apiState.ms} ms` : "Sem resposta"}
             detail={apiState.status === "online" ? API_URL : apiState.error || "Verificando conexão"}
             state={apiState.status === "online" ? "ok" : "error"}
@@ -414,11 +452,62 @@ export default function Diagnostico() {
           <HealthCard
             icon={<ComputerRoundedIcon />}
             label="Aplicativo"
-            value={`MOVYO ${diag?.app?.version ? `v${diag.app.version}` : "Desktop"}`}
-            detail={`${updaterLabel} · ${diag?.system?.platform || "Windows"} ${diag?.system?.arch || ""}`}
+            value={`MV Sistemas ${diag?.app?.version ? `v${diag.app.version}` : "Desktop"}`}
+            detail={`Atualizações · ${updaterLabel}`}
             state={["error", "unavailable"].includes(updater.status) ? "warn" : "ok"}
           />
         </Box>
+
+        <Paper component="section" aria-labelledby="diagnostico-instalacao" elevation={0} sx={{ mt: 2, p: 2, borderRadius: 4 }}>
+          <Typography id="diagnostico-instalacao" sx={{ color: "#0f172a", fontSize: 16, fontWeight: 950 }}>
+            Operação da loja e instalação
+          </Typography>
+          <Alert severity={operationState.mode === "cloud" || (operationState.mode === "local" && operationState.accessible) ? "success" : "warning"} sx={{ mt: 2 }}>
+            <Typography fontWeight={800}>
+              {operationState.mode === "cloud" ? "Operação ativa: Nuvem (AWS)" :
+                operationState.mode === "local" ? "Operação atribuída ao servidor local" :
+                operationState.mode === "checking" ? "Consultando modo de operação..." : "Modo de operação não confirmado"}
+            </Typography>
+            {operationState.mode === "cloud" && localMode && "Os serviços locais estão instalados. A loja está gravando na nuvem e a operação offline está desativada."}
+            {operationState.mode === "local" && (operationState.accessible
+              ? operationState.confirmedBy === "local" ? "Confirmado pelo servidor local. A nuvem está indisponível." : "Este computador consegue acessar o servidor responsável pelas gravações."
+              : "Este computador não conseguiu acessar o servidor que está autorizado a gravar. Confira a rede local ou solicite o retorno para a nuvem.")}
+            {operationState.mode === "unknown" && "Confira a conexão e atualize o diagnóstico."}
+          </Alert>
+          <Box component="dl" sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3,minmax(0,1fr))" }, gap: 2, mb: 0 }}>
+            <Box>
+              <Typography component="dt" variant="body2" color="text.secondary">Tipo de instalação no Windows</Typography>
+              <Typography component="dd" sx={{ m: 0, fontWeight: 800 }}>{INSTALLATION_LABELS[installation.role] || "Não identificado"}</Typography>
+              {diag?.system?.hostname && <Typography variant="caption" color="text.secondary">{diag.system.hostname}</Typography>}
+            </Box>
+            {localMode && (
+              <Box>
+                <Typography component="dt" variant="body2" color="text.secondary">API do servidor local</Typography>
+                <Typography component="dd" sx={{ m: 0, fontWeight: 800 }}>{localApiLabel}</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>{installation.apiOrigin}</Typography>
+              </Box>
+            )}
+            <Box>
+              <Typography component="dt" variant="body2" color="text.secondary">{localMode ? "Banco do servidor local" : "Banco de dados"}</Typography>
+              <Typography component="dd" sx={{ m: 0, fontWeight: 800 }}>{localMode ? databaseLabel : "Gerenciado na nuvem"}</Typography>
+              {database ? (
+                <Typography variant="caption" color="text.secondary">{database.engine} {database.version}</Typography>
+              ) : installation.database === "ready" && (
+                <Typography variant="caption" color="text.secondary">Versão não informada pelo servidor</Typography>
+              )}
+            </Box>
+          </Box>
+          {localMode && operationState.mode !== "cloud" && sessionStorage.getItem("movyoOperationalLinkError") && (
+            <Alert severity="warning" sx={{ mt: 2 }}>{sessionStorage.getItem("movyoOperationalLinkError")}</Alert>
+          )}
+          <ConfigurarServidorLocal segmento={getStoredRestaurantePlano().segmento} sx={{ mt: 2 }} />
+          {operationState.mode === "local" && <RetornarNuvem />}
+          {operationState.mode === "cloud" && installation.role === "server" &&
+            <Button sx={{ mt: 2 }} variant="contained" onClick={reactivateLocal} disabled={reactivating}>
+              {reactivating ? "Importando histórico..." : "Reativar operação local"}
+            </Button>}
+          {reactivationMessage && <Alert severity={operationState.mode === "local" && operationState.accessible ? "success" : "info"} sx={{ mt: 2 }}>{reactivationMessage}</Alert>}
+        </Paper>
 
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", xl: "minmax(0,1.45fr) minmax(330px,.55fr)" }, gap: 2, mt: 2 }}>
           <Paper elevation={0} sx={{ p: { xs: 1.6, md: 2.2 }, borderRadius: 4 }}>
@@ -563,6 +652,8 @@ export default function Diagnostico() {
                 <Button fullWidth variant="outlined" startIcon={<RefreshRoundedIcon />} onClick={checkUpdate}>
                   Verificar atualização
                 </Button>
+                <TerminalServerPicker />
+                <DatabaseMaintenance />
               </Stack>
 
               <Divider sx={{ my: 1.5 }} />
@@ -576,8 +667,8 @@ export default function Diagnostico() {
                   <Typography noWrap sx={{ maxWidth: 190, fontSize: 11.5, fontWeight: 900 }}>{defaultPrinter || "Não definida"}</Typography>
                 </Stack>
                 <Stack direction="row" justifyContent="space-between" gap={2}>
-                  <Typography sx={{ color: "#64748b", fontSize: 11.5 }}>Tolerância offline</Typography>
-                  <Typography sx={{ fontSize: 11.5, fontWeight: 900 }}>{grace.allowed ? `${Math.ceil(grace.remainingMs / 3600000)}h restantes` : "expirada"}</Typography>
+                  <Typography sx={{ color: "#64748b", fontSize: 11.5 }}>Validação local até</Typography>
+                  <Typography sx={{ fontSize: 11.5, fontWeight: 900 }}>{grace.allowed ? new Date(grace.deadline).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "revalidação necessária"}</Typography>
                 </Stack>
               </Stack>
             </Paper>

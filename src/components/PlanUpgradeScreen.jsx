@@ -28,7 +28,7 @@ export default function PlanUpgradeScreen({ feature = "desktop", restaurante = {
         placeItems: "center",
         p: 3,
         background:
-          "radial-gradient(circle at top left, rgba(255,59,138,.18), transparent 30rem), radial-gradient(circle at bottom right, rgba(255,155,45,.20), transparent 28rem), #f8fafc",
+          "radial-gradient(circle at top left, rgba(8,114,70,.18), transparent 30rem), radial-gradient(circle at bottom right, rgba(7,50,89,.20), transparent 28rem), #f8fafc",
       }}
     >
       <Paper
@@ -50,7 +50,7 @@ export default function PlanUpgradeScreen({ feature = "desktop", restaurante = {
               display: "grid",
               placeItems: "center",
               color: "#fff",
-              background: "linear-gradient(135deg, #ff3b8a, #ff9b2d)",
+              background: "linear-gradient(135deg, #087246, #073259)",
             }}
           >
             <LockOutlinedIcon />
@@ -72,7 +72,7 @@ export default function PlanUpgradeScreen({ feature = "desktop", restaurante = {
           </Stack>
 
           <Typography sx={{ color: "#475569" }}>
-            Para liberar este recurso, ajuste o plano no Movyo SaaS Dashboard ou fale com o suporte Movyo.
+            Para liberar este recurso, ajuste o plano no MV Sistemas ou fale com o suporte Movyo.
           </Typography>
 
           {onBack && (

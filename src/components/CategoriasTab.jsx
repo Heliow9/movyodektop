@@ -1,4 +1,4 @@
-// CategoriasTab.jsx — Movyo UI (Pizza 2 Sabores + LISTAGEM + TiposExtras min/max)
+// CategoriasTab.jsx — MV Sistemas UI (Pizza 2 Sabores + LISTAGEM + TiposExtras min/max)
 
 import React, { useEffect, useState } from "react";
 import {
@@ -30,6 +30,7 @@ import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import EditIcon from "@mui/icons-material/Edit";
 import SaveIcon from "@mui/icons-material/Save";
+import { readOrderSnapshot, saveOrderSnapshot } from "../utils/offlineOrderCache.mjs";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
 
@@ -51,7 +52,9 @@ const PRINT_SECTORS = [
 export default function CategoriasTab({ handleSnackbar }) {
   const restauranteId = localStorage.getItem("_id");
 
-  const [categorias, setCategorias] = useState([]);
+  const [categorias, setCategorias] = useState(
+    () => readOrderSnapshot(restauranteId, "categorias")?.items || []
+  );
   const [editandoId, setEditandoId] = useState(null);
   const [categoriaEditada, setCategoriaEditada] = useState({});
   const [confirmDialog, setConfirmDialog] = useState({
@@ -94,8 +97,15 @@ export default function CategoriasTab({ handleSnackbar }) {
 
     try {
       const res = await axios.get(`${API_URL}/api/categorias/${restauranteId}`);
-      setCategorias(res.data || []);
+      const items = Array.isArray(res.data) ? res.data : [];
+      setCategorias(items);
+      saveOrderSnapshot(restauranteId, "categorias", items);
     } catch (err) {
+      const cached = !err.response && readOrderSnapshot(restauranteId, "categorias");
+      if (cached) {
+        setCategorias(cached.items);
+        return;
+      }
       console.error("Erro ao carregar categorias:", err);
       handleSnackbar("Erro ao carregar categorias", "error");
     }
@@ -404,40 +414,18 @@ export default function CategoriasTab({ handleSnackbar }) {
   const categoriasInativas = categorias.filter((c) => c.ativa === false).length;
 
   return (
-    <Paper
-      elevation={0}
-      sx={{
-        p: { xs: 2, md: 3 },
-        borderRadius: 4,
-        background: "linear-gradient(180deg, rgba(248,250,252,0.98), #ffffff)",
-        border: "1px solid rgba(148,163,184,0.22)",
-      }}
-    >
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1.5, flexWrap: "wrap", mb: 2 }}>
-        <Box>
-          <Typography variant="h6" fontWeight={900}>
-            Categorias
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Organize o cardápio, extras e regras de pizza em um só lugar.
-          </Typography>
-        </Box>
-        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-          <Chip label={`${categorias.length} cadastrada(s)`} sx={{ fontWeight: 900 }} />
-          <Chip label={`${categoriasAtivas} ativa(s)`} color="success" variant="outlined" sx={{ fontWeight: 900 }} />
-          {!!categoriasInativas && <Chip label={`${categoriasInativas} inativa(s)`} color="default" variant="outlined" sx={{ fontWeight: 900 }} />}
-        </Box>
-      </Box>
-
+    <Box sx={{ minWidth: 0 }}>
       <Box
         sx={{
           p: { xs: 1.5, md: 2 },
           borderRadius: 3,
-          background: "#f8fafc",
-          border: "1px solid rgba(148,163,184,0.24)",
+          background: "#fff",
+          border: "1px solid #dce6e9",
         }}
       >
-        <Typography fontWeight={900} mb={1.5}>Criar nova categoria</Typography>
+        <Typography component="h2" variant="h6" fontWeight={800} mb={1.5} color="#073259">
+          Nova categoria
+        </Typography>
         <Grid container spacing={2}>
           <Grid item xs={12} sm={6}>
             <TextField
@@ -696,12 +684,13 @@ export default function CategoriasTab({ handleSnackbar }) {
       {/* ====================== */}
       <Divider sx={{ my: 4 }} />
       <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2, gap: 1, flexWrap: "wrap" }}>
-        <Typography variant="h6" fontWeight={900}>
+        <Typography component="h2" variant="h6" fontWeight={800} color="#073259">
           Categorias cadastradas
         </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Arraste pela ordem usando as setas e mantenha apenas categorias úteis ativas.
-        </Typography>
+        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+          <Chip size="small" label={`${categoriasAtivas} ativa(s)`} color="success" variant="outlined" />
+          {!!categoriasInativas && <Chip size="small" label={`${categoriasInativas} inativa(s)`} variant="outlined" />}
+        </Box>
       </Box>
 
       {categorias.length === 0 ? (
@@ -710,17 +699,16 @@ export default function CategoriasTab({ handleSnackbar }) {
         </Typography>
       ) : (
         categorias.map((cat, index) => (
-          <Paper
+          <Paper elevation={0}
             key={cat._id}
             sx={{
               p: 2.5,
               mb: 2,
               borderRadius: 3,
               background: cat.ativa === false ? "#f1f5f9" : "#fff",
-              border: "1px solid #e2e8f0",
-              boxShadow: "0 12px 30px rgba(15,23,42,0.04)",
-              transition: "transform 0.15s ease, box-shadow 0.15s ease",
-              "&:hover": { transform: "translateY(-1px)", boxShadow: "0 18px 45px rgba(15,23,42,0.08)" },
+              border: "1px solid #dce6e9",
+              borderLeft: "4px solid",
+              borderLeftColor: cat.ativa === false ? "#94a3b8" : "#087246",
             }}
           >
             {editandoId === cat._id ? (
@@ -817,7 +805,9 @@ export default function CategoriasTab({ handleSnackbar }) {
                   flexWrap="wrap"
                   gap={1}
                 >
-                  <Typography sx={{ fontWeight: 900 }}>{cat.nome}</Typography>
+                  <Typography component="h3" fontWeight={800} sx={{ color: "#073259", overflowWrap: "anywhere" }}>
+                    {cat.nome}
+                  </Typography>
 
                   <Box display="flex" gap={1} alignItems="center" flexWrap="wrap">
                     <Tooltip title="Mover para cima">
@@ -926,6 +916,6 @@ export default function CategoriasTab({ handleSnackbar }) {
           </Button>
         </DialogActions>
       </Dialog>
-    </Paper>
+    </Box>
   );
 }

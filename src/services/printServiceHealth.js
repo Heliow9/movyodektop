@@ -155,7 +155,7 @@ export async function checkPrintServiceHealth(options = {}) {
   return {
     online: false,
     status: "offline",
-    message: "Não consegui confirmar o Movyo Printer Service em /health nem pelo socket local.",
+    message: "Não consegui confirmar o MV Sistemas Printer Service em /health nem pelo socket local.",
     errors,
     printers: [],
   };

@@ -23,7 +23,7 @@ export async function registerServiceWorker() {
     await navigator.serviceWorker.ready;
     return registration;
   } catch (error) {
-    console.warn("[Movyo PWA] Falha ao registrar service worker:", error);
+    console.warn("[MV Sistemas PWA] Falha ao registrar service worker:", error);
     return null;
   }
 }
@@ -37,7 +37,7 @@ export async function requestNotificationPermission() {
     return {
       ok: false,
       permission: Notification.permission,
-      reason: "No iPhone, instale a Movyo Hub na Tela de Início e abra pelo ícone para ativar notificações.",
+      reason: "No iPhone, instale a MV Sistemas Hub na Tela de Início e abra pelo ícone para ativar notificações.",
     };
   }
 
@@ -132,7 +132,7 @@ export async function alertNovoPedido(pedido = {}) {
   vibrate([220, 90, 220, 90, 300]);
   playNotificationSound();
 
-  await showLocalNotification("Novo pedido recebido na Movyo", {
+  await showLocalNotification("Novo pedido recebido na MV Sistemas", {
     body: `${codigo ? `#${codigo} • ` : ""}${cliente}${total ? ` • R$ ${total}` : ""}`,
     tag: codigo ? `pedido-${codigo}` : "novo-pedido-movyo",
     renotify: true,

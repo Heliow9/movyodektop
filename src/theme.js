@@ -2,8 +2,8 @@
 import { createTheme } from "@mui/material/styles";
 
 const primaryNavy = "#083358";      // azul escuro do texto/logo
-const accentPink = "#ff3b8a";       // rosa do gradiente
-const accentOrange = "#ff9b2d";     // laranja do gradiente;
+const accentPink = "#087246";       // rosa do gradiente
+const accentOrange = "#073259";     // laranja do gradiente;
 
 const theme = createTheme({
   palette: {
@@ -56,8 +56,8 @@ const theme = createTheme({
           margin: 0,
           backgroundColor: "#050816",
           backgroundImage: `
-            radial-gradient(circle at top left, rgba(255,59,138,0.25), transparent 55%),
-            radial-gradient(circle at bottom right, rgba(255,155,45,0.25), transparent 55%)
+            radial-gradient(circle at top left, rgba(8,114,70,0.25), transparent 55%),
+            radial-gradient(circle at bottom right, rgba(7,50,89,0.25), transparent 55%)
           `,
         },
       },

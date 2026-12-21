@@ -50,7 +50,7 @@ const STEPS = [
     title: "Organize produtos e setores",
     description: "Defina produtos, adicionais e o setor de impressão de cada item.",
     icon: <StorefrontRoundedIcon />,
-    color: "#ff3b8a",
+    color: "#087246",
     route: "/produtos",
     action: "Configurar cardápio",
   },
@@ -137,7 +137,7 @@ function StepCard({ step, checked, autoChecked, onToggle, onOpen, index }) {
       >
         {done ? "Revisar configuração" : step.action}
       </Button>
-      {autoChecked && <Typography sx={{ mt: 0.6, color: "#15803d", fontSize: 10.5, fontWeight: 850 }}>Detectado automaticamente pelo MOVYO</Typography>}
+      {autoChecked && <Typography sx={{ mt: 0.6, color: "#15803d", fontSize: 10.5, fontWeight: 850 }}>Detectado automaticamente pelo MV Sistemas</Typography>}
     </Paper>
   );
 }
@@ -213,13 +213,13 @@ export default function GuiaOperacao() {
               borderRadius: "50%",
               right: -95,
               top: -190,
-              background: "linear-gradient(135deg,rgba(255,59,138,.62),rgba(255,155,45,.56))",
+              background: "linear-gradient(135deg,rgba(8,114,70,.62),rgba(7,50,89,.56))",
             },
           }}
         >
           <Stack direction={{ xs: "column", lg: "row" }} justifyContent="space-between" gap={2.5} sx={{ position: "relative", zIndex: 1 }}>
             <Box>
-              <Chip icon={<RocketLaunchRoundedIcon />} label="Primeiros passos MOVYO" sx={{ color: "white", bgcolor: "rgba(255,255,255,.12)", "& .MuiChip-icon": { color: "#ffb15c" } }} />
+              <Chip icon={<RocketLaunchRoundedIcon />} label="Primeiros passos MV Sistemas" sx={{ color: "white", bgcolor: "rgba(255,255,255,.12)", "& .MuiChip-icon": { color: "#6CE6A4" } }} />
               <Typography sx={{ mt: 1.2, fontSize: { xs: 29, md: 38 }, fontWeight: 950, letterSpacing: -1.2 }}>Prepare a operação com confiança</Typography>
               <Typography sx={{ mt: 0.55, maxWidth: 670, color: "rgba(255,255,255,.72)" }}>
                 Um roteiro curto para configurar cardápio, estoque, caixa e impressão antes do primeiro pedido real.
@@ -228,7 +228,7 @@ export default function GuiaOperacao() {
             <Stack direction="row" alignItems="center" gap={2}>
               <Box sx={{ position: "relative", width: 94, height: 94, display: "grid", placeItems: "center" }}>
                 <CircularProgress variant="determinate" value={100} size={94} thickness={4} sx={{ position: "absolute", color: "rgba(255,255,255,.13)" }} />
-                <CircularProgress variant="determinate" value={percent} size={94} thickness={4} sx={{ position: "absolute", color: percent === 100 ? "#4ade80" : "#ffb15c" }} />
+                <CircularProgress variant="determinate" value={percent} size={94} thickness={4} sx={{ position: "absolute", color: percent === 100 ? "#4ade80" : "#6CE6A4" }} />
                 <Box textAlign="center">
                   <Typography sx={{ fontSize: 23, lineHeight: 1, fontWeight: 950 }}>{percent}%</Typography>
                   <Typography sx={{ fontSize: 9.5, opacity: 0.7 }}>{completed}/{STEPS.length} passos</Typography>
@@ -240,7 +240,7 @@ export default function GuiaOperacao() {
           <LinearProgress
             variant="determinate"
             value={percent}
-            sx={{ position: "relative", zIndex: 1, mt: 2.2, height: 5, borderRadius: 99, bgcolor: "rgba(255,255,255,.12)", "& .MuiLinearProgress-bar": { borderRadius: 99, background: "linear-gradient(90deg,#ff3b8a,#ffb15c)" } }}
+            sx={{ position: "relative", zIndex: 1, mt: 2.2, height: 5, borderRadius: 99, bgcolor: "rgba(255,255,255,.12)", "& .MuiLinearProgress-bar": { borderRadius: 99, background: "linear-gradient(90deg,#087246,#6CE6A4)" } }}
           />
         </Paper>
 

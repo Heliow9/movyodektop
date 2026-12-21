@@ -146,7 +146,7 @@ export default function LoginScreen({ onLogged, onBlocked }) {
   };
 
   return (
-    <LinearGradient colors={["#111827", "#4a1736", "#ff3b8a", "#ff9b2d"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1 }}>
+    <LinearGradient colors={["#111827", "#103A53", "#087246", "#073259"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1 }}>
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboard}>
           <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -157,7 +157,7 @@ export default function LoginScreen({ onLogged, onBlocked }) {
             </View>
           </View>
 
-          <Text style={styles.title}>Movyo Hub</Text>
+          <Text style={styles.title}>MV Sistemas Hub</Text>
           <Text style={styles.subtitle}>{tipoLogin === "restaurante" ? "Gestão mobile do restaurante" : "Atendimento rápido de mesas"}</Text>
         </View>
 
@@ -213,7 +213,7 @@ export default function LoginScreen({ onLogged, onBlocked }) {
           <View style={[styles.inputWrapper, { marginTop: 12 }]}>
             <Ionicons name="lock-closed-outline" size={20} color="#64748b" />
             <TextInput
-              placeholder={tipoLogin === "restaurante" ? "Senha do restaurante" : "PIN"}
+              placeholder={tipoLogin === "restaurante" ? "Senha do sistema" : "PIN"}
               placeholderTextColor="#94a3b8"
               keyboardType={tipoLogin === "restaurante" ? "default" : "number-pad"}
               secureTextEntry={!showPin}
@@ -306,7 +306,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   modeButton: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 999 },
-  modeButtonActive: { backgroundColor: "#ff3b8a" },
+  modeButtonActive: { backgroundColor: "#087246" },
   modeText: { fontWeight: "900", color: "#64748b" },
   modeTextActive: { color: "#fff" },
 
@@ -348,14 +348,14 @@ const styles = StyleSheet.create({
 
   button: {
     marginTop: 16,
-    backgroundColor: "#ff3b8a",
+    backgroundColor: "#087246",
     paddingVertical: 14,
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
     gap: 8,
-    shadowColor: "#ff3b8a",
+    shadowColor: "#087246",
     shadowOpacity: 0.4,
     shadowRadius: 12,
   },

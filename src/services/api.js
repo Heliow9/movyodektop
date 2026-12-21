@@ -1,5 +1,6 @@
 import axios from "axios";
 import { getAuthBlockMessageFromError } from "../utils/licenseGuard";
+import { clearDesktopStoreSession, operationalRouting, retailStoreOrigin, usesRetailStore } from "./operationalConnection";
 
 export const API_URL = import.meta.env.VITE_API_URL || "https://api.movyo.delivery";
 export const ACCESS_BLOCK_EVENT = "movyo:access-blocked";
@@ -50,7 +51,8 @@ async function persistRenewedSession(token, refreshToken) {
 }
 
 async function requestRenewedSession(payload) {
-  const response = await refreshApi.post(`${API_URL}/api/restaurantes/refresh`, payload, {
+  const origin = usesRetailStore() ? retailStoreOrigin() : API_URL;
+  const response = await refreshApi.post(`${origin}/api/restaurantes/refresh`, payload, {
     headers: { Accept: "application/json", "Content-Type": "application/json" },
   });
   const nextToken = String(response?.data?.token || "").trim();
@@ -66,6 +68,7 @@ async function requestRenewedSession(payload) {
 }
 
 async function expireStoredSession() {
+  clearDesktopStoreSession();
   ["_token", REFRESH_TOKEN_KEY, "_id", "tokenRestaurante", "token", "restauranteToken"].forEach(
     (key) => localStorage.removeItem(key)
   );
@@ -177,11 +180,25 @@ export function attachAccessGuardInterceptor(instance) {
     configurable: false,
   });
 
+  instance.interceptors.request.use((config) => {
+    if (!usesRetailStore()) return operationalRouting.route(config);
+    const origin = retailStoreOrigin();
+    const url = new URL(config.url, origin);
+    if (!/^\/api\/(?:restaurantes\/(?:me$|varejo(?:\/|$))|caixa(?:\/|$))/.test(url.pathname)) {
+      return Promise.reject(new Error("Esta função não está disponível no varejo local."));
+    }
+    return { ...config, baseURL: origin, url: url.pathname + url.search };
+  });
   instance.interceptors.response.use(
-    (response) => response,
+    (response) => {
+      operationalRouting.settle(response.config, true);
+      return response;
+    },
     async (error) => {
       const status = error?.response?.status;
       const originalRequest = error?.config;
+      operationalRouting.settle(originalRequest, Boolean(status && status < 500 && status !== 408));
+      if (originalRequest?.__movyoLocal) return Promise.reject(error);
       const hasSession = Boolean(getStoredToken());
 
       if (
@@ -215,7 +232,7 @@ export function attachAccessGuardInterceptor(instance) {
         }
       }
 
-      const message = getAuthBlockMessageFromError(error);
+      const message = usesRetailStore() ? null : getAuthBlockMessageFromError(error);
       if (message) emitAccessBlock(message);
       return Promise.reject(error);
     }
@@ -279,3 +296,25 @@ export const fetchRelatorioCaixa = (restauranteId, params) =>
   api.get(`/api/caixa/${restauranteId}/relatorios`, { params });
 export const fetchResumoOperacao = (restauranteId, params) =>
   api.get(`/api/resumo/${restauranteId}`, { params });
+
+// Financeiro / clientes mensalistas e contas a receber
+export const fetchResumoFinanceiro = (restauranteId, params = {}) =>
+  api.get(`/api/financeiro/${restauranteId}/resumo`, { params });
+export const fetchClientesMensalistas = (restauranteId, params = {}) =>
+  api.get(`/api/financeiro/${restauranteId}/clientes`, { params });
+export const salvarClienteMensalista = (restauranteId, payload, clienteId) =>
+  clienteId
+    ? api.put(`/api/financeiro/${restauranteId}/clientes/${clienteId}`, payload)
+    : api.post(`/api/financeiro/${restauranteId}/clientes`, payload);
+export const fetchExtratoMensalista = (restauranteId, clienteId) =>
+  api.get(`/api/financeiro/${restauranteId}/clientes/${clienteId}/extrato`);
+export const fetchContasReceber = (restauranteId, params = {}) =>
+  api.get(`/api/financeiro/${restauranteId}/contas`, { params });
+export const criarContasReceber = (restauranteId, payload) =>
+  api.post(`/api/financeiro/${restauranteId}/contas`, payload);
+export const receberConta = (restauranteId, contaId, payload, idempotencyKey) =>
+  api.post(`/api/financeiro/${restauranteId}/contas/${contaId}/receber`, payload, {
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+  });
+export const cancelarContaReceber = (restauranteId, contaId, motivo = "") =>
+  api.post(`/api/financeiro/${restauranteId}/contas/${contaId}/cancelar`, { motivo });

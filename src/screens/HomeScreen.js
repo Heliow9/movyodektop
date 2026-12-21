@@ -320,7 +320,7 @@ export default function HomeScreen({ navigation, onLogout }) {
     };
   }, [fetchDashboard, notifyPedidoRecebido]);
 
-  const restauranteNome = session?.restaurante?.nome || "Movyo Garçom";
+  const restauranteNome = session?.restaurante?.nome || "MV Sistemas";
   const garcomNome = session?.garcom?.apelido || session?.garcom?.nome || "Pronto pra atender";
 
   const onRefresh = () => { setRefreshing(true); fetchDashboard({ silent: true }); };
@@ -487,7 +487,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.9, transform: [{ scale: 0.99 }] },
   actionTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   actionIcon: { width: 38, height: 38, borderRadius: 15, backgroundColor: "#eef6ff", alignItems: "center", justifyContent: "center" },
-  badge: { minWidth: 28, height: 28, paddingHorizontal: 8, borderRadius: 999, backgroundColor: "#ff3b8a", alignItems: "center", justifyContent: "center" },
+  badge: { minWidth: 28, height: 28, paddingHorizontal: 8, borderRadius: 999, backgroundColor: "#087246", alignItems: "center", justifyContent: "center" },
   badgeText: { color: "#fff", fontWeight: "900", fontSize: 12 },
   actionTitle: { color: "#0f172a", fontWeight: "900", fontSize: 16, marginTop: 14 },
   actionSub: { color: "#64748b", fontWeight: "700", marginTop: 4, fontSize: 12 },

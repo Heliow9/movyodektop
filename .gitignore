@@ -33,3 +33,6 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+/lanServer/mysql/
+/lanServer/api/uploads/

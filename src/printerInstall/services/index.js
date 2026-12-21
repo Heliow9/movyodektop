@@ -9,9 +9,10 @@ const gerarTextoEntregaA = require("./layouts/layoutEntregaA");
 const gerarTextoEntregaB = require("./layouts/layoutEntregaB");
 const gerarTextoCozinhaA = require("./layouts/layoutCozinhaA");
 const gerarTextoBalcaoA = require("./layouts/layoutBalcaoA");
+const gerarCupomVarejo = require("./layouts/layoutVarejoCupom");
 const layoutRegistry = require("./layoutRegistry");
 
-const SERVICE_VERSION = "3.1.0";
+const SERVICE_VERSION = "3.2.0";
 const PORT = Number(process.env.MOVYO_PORT || 9100);
 const HOST = "127.0.0.1";
 const CLIENT_TOKEN = String(process.env.MOVYO_PRINT_TOKEN || "movyo-desktop-local-v3");
@@ -69,6 +70,7 @@ function resolveLayout(layout) {
   if (layout === "entregaA") return gerarTextoEntregaA;
   if (layout === "entregaB") return gerarTextoEntregaB;
   if (layout === "balcaoA") return gerarTextoBalcaoA;
+  if (layout === "varejoCupom") return gerarCupomVarejo;
   if (layout === "cozinhaA" || layout === "cozinha") return gerarTextoCozinhaA;
   return null;
 }
@@ -245,6 +247,7 @@ const httpServer = createServer(async (req, res) => {
       ok: true,
       service: "MovyoPrinterService",
       version: SERVICE_VERSION,
+      layouts: ["entregaA", "entregaB", "balcaoA", "cozinhaA", "varejoCupom"],
       ts: new Date().toISOString(),
       pid: process.pid,
       node: process.version,

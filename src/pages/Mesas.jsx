@@ -49,6 +49,7 @@ import { createSocket } from "../services/sockets";
 // ✅ para buscar a logo do restaurante do jeito CERTO (igual Home)
 import { fetchMe } from "../services/api";
 import { resolveLogoUrl } from "../utils/resolveAssetUrl";
+import { readOrderSnapshot, saveOrderSnapshot } from "../utils/offlineOrderCache.mjs";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
 
@@ -213,6 +214,7 @@ export default function Mesas() {
   useEffect(() => {
     const buscarLogo = async () => {
       if (!restauranteId) return;
+      setLogoUrl(readOrderSnapshot(restauranteId, "logo")?.items[0] || "");
 
       try {
         const token =
@@ -227,9 +229,9 @@ export default function Mesas() {
         const me = await fetchMe(token);
         const url = resolveLogoUrl(me?.data);
         setLogoUrl(url);
+        saveOrderSnapshot(restauranteId, "logo", [url]);
       } catch (e) {
         console.warn("Não consegui carregar logoUrl (Mesas):", e?.message);
-        setLogoUrl("");
       }
     };
 

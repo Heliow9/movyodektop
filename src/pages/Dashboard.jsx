@@ -119,8 +119,8 @@ const Dashboard = () => {
     py: 0,
     backgroundColor: "#050816",
     backgroundImage: `
-      radial-gradient(circle at top left, rgba(255,59,138,0.35), transparent 55%),
-      radial-gradient(circle at bottom right, rgba(255,155,45,0.30), transparent 55%)
+      radial-gradient(circle at top left, rgba(8,114,70,0.35), transparent 55%),
+      radial-gradient(circle at bottom right, rgba(7,50,89,0.30), transparent 55%)
     `,
   };
 
@@ -137,7 +137,7 @@ const Dashboard = () => {
             alignItems: "center",
             justifyContent: "center",
             background:
-              "radial-gradient(circle at top, rgba(255,59,138,0.10), transparent 60%), #ffffff",
+              "radial-gradient(circle at top, rgba(8,114,70,0.10), transparent 60%), #ffffff",
           }}
         >
           <CircularProgress />
@@ -157,7 +157,7 @@ const Dashboard = () => {
             borderRadius: 5,
             p: { xs: 3, md: 4 },
             background:
-              "radial-gradient(circle at top, rgba(255,59,138,0.10), transparent 60%), #ffffff",
+              "radial-gradient(circle at top, rgba(8,114,70,0.10), transparent 60%), #ffffff",
             backdropFilter: "blur(10px)",
             boxShadow: "0 24px 60px rgba(15,23,42,0.45)",
           }}
@@ -184,7 +184,7 @@ const Dashboard = () => {
                   gap: 1,
                 }}
               >
-                Movyo Bot — Conexão WhatsApp
+                MV Sistemas — Conexão WhatsApp
               </Typography>
               <Typography
                 variant="body2"
@@ -244,7 +244,7 @@ const Dashboard = () => {
                 {conectado
                   ? "Seu robô está recebendo pedidos normalmente. Você pode parar ou resetar a sessão se trocar de celular ou conta."
                   : qrCode
-                  ? "Abra o WhatsApp no seu celular, vá em 'Aparelhos conectados' e escaneie o QR Code abaixo para ativar o Movyo Bot."
+                  ? "Abra o WhatsApp no seu celular, vá em 'Aparelhos conectados' e escaneie o QR Code abaixo para ativar o MV Sistemas."
                   : "Estamos aguardando a geração do QR Code. Assim que estiver disponível, ele aparece aqui automaticamente."}
               </Typography>
 
@@ -328,13 +328,13 @@ const Dashboard = () => {
                         fontWeight: 700,
                         borderRadius: 999,
                         backgroundImage:
-                          "linear-gradient(135deg, #ff3b8a 0%, #ff9b2d 100%)",
+                          "linear-gradient(135deg, #087246 0%, #073259 100%)",
                         boxShadow:
-                          "0 12px 26px rgba(255,59,138,0.35), 0 4px 12px rgba(15,23,42,0.35)",
+                          "0 12px 26px rgba(8,114,70,0.35), 0 4px 12px rgba(15,23,42,0.35)",
                         "&:hover": {
                           filter: "brightness(1.05)",
                           boxShadow:
-                            "0 14px 32px rgba(255,59,138,0.45), 0 5px 16px rgba(15,23,42,0.45)",
+                            "0 14px 32px rgba(8,114,70,0.45), 0 5px 16px rgba(15,23,42,0.45)",
                         },
                       }}
                     >
@@ -390,7 +390,7 @@ const Dashboard = () => {
                   e tente resetar a sessão.
                 </Typography>
                 <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                  • O Movyo Bot precisa que o WhatsApp esteja conectado em um
+                  • O MV Sistemas precisa que o WhatsApp esteja conectado em um
                   aparelho com internet estável.
                 </Typography>
               </Paper>
@@ -402,7 +402,7 @@ const Dashboard = () => {
       {/* Snackbar de atualização em andamento */}
       <Snackbar open={atualizacaoDisponivel}>
         <Alert severity="info" sx={{ width: "100%" }}>
-          Baixando nova versão do Movyo Desktop…
+          Baixando nova versão do MV Sistemas Desktop…
         </Alert>
       </Snackbar>
 
@@ -424,7 +424,7 @@ const Dashboard = () => {
           }
           sx={{ width: "100%" }}
         >
-          Nova versão do Movyo Desktop pronta para instalar!
+          Nova versão do MV Sistemas Desktop pronta para instalar!
         </Alert>
       </Snackbar>
     </>

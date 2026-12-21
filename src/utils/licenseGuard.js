@@ -103,6 +103,13 @@ export function parseAccessDate(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+export function getLicenseExpiration(restaurante) {
+  return LICENSE_DATE_FIELDS.reduce((earliest, field) => {
+    const date = parseAccessDate(restaurante?.[field]);
+    return date && (!earliest || date < earliest) ? date : earliest;
+  }, null);
+}
+
 function isExpiredDate(value, now = new Date()) {
   const expiration = parseAccessDate(value);
   if (!expiration) return false;

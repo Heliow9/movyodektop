@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { usePedidos } from "../contexts/PedidosContext";
 import { fetchMe, fetchPedidos } from "../services/api";
+import { readOrderSnapshot, saveOrderSnapshot } from "../utils/offlineOrderCache.mjs";
 import { createSocket } from "../services/sockets";
 import { enqueuePrint } from '../services/printQueue';
 import { getAutomaticPrintJobs } from "../services/printProfiles";
@@ -222,7 +223,7 @@ export default function GlobalPedidosSync({ authenticated }) {
     let alive = true;
     const loadSession = async () => {
       const sessao = (await window.electron?.obterSessao?.()) ?? null;
-      const id = sessao?.restauranteId || localStorage.getItem("_id") || "";
+      const id = localStorage.getItem("_id") || "";
       const nomeSessao = sessao?.nome || sessao?.nomeRestaurante || localStorage.getItem("nomeRestaurante") || "";
       if (!alive) return;
 
@@ -287,7 +288,10 @@ export default function GlobalPedidosSync({ authenticated }) {
     lastFetchRef.current = now;
 
     const res = await fetchPedidos(restauranteId);
-    const lista = parsePedidosResponse(res).map(formatPedidoServidor);
+    if (localStorage.getItem("_id") !== String(restauranteId)) return [];
+    const pedidosServidor = parsePedidosResponse(res);
+    saveOrderSnapshot(restauranteId, "pedidos", pedidosServidor);
+    const lista = pedidosServidor.map(formatPedidoServidor);
     const ordenada = publishPedidos(lista);
 
     if (allowPrintNew) {
@@ -305,6 +309,15 @@ export default function GlobalPedidosSync({ authenticated }) {
     knownIdsRef.current = new Set(ordenada.map((p) => p.id || p._id).filter(Boolean));
     return ordenada;
   }, [imprimirSeNecessario, publishPedidos, restauranteId]);
+
+  useEffect(() => {
+    if (!restauranteId) return undefined;
+    const cached = readOrderSnapshot(restauranteId, "pedidos");
+    if (cached) {
+      const pedidos = publishPedidos(cached.items.map(formatPedidoServidor));
+      knownIdsRef.current = new Set(pedidos.map((pedido) => pedido.id || pedido._id).filter(Boolean));
+    }
+  }, [restauranteId, publishPedidos]);
 
   useEffect(() => {
     if (!restauranteId) return undefined;

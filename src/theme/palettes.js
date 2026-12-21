@@ -1,7 +1,7 @@
 // src/theme/palettes.js
 export const THEME_PRESETS = [
-  { id: "movyo", name: "Movyo Premium", colors: ["#ff3b8a", "#ff9b2d"] },
-  { id: "sunset", name: "Sunset", colors: ["#ff3b8a", "#ff9b2d"] },
+  { id: "movyo", name: "MV Sistemas", colors: ["#087246", "#073259"] },
+  { id: "sunset", name: "Sunset", colors: ["#087246", "#073259"] },
   { id: "ocean", name: "Ocean", colors: ["#06b6d4", "#2563eb"] },
   { id: "grape", name: "Grape", colors: ["#a855f7", "#ec4899"] },
   { id: "mint", name: "Mint", colors: ["#22c55e", "#14b8a6"] },

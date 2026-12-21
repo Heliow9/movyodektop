@@ -348,7 +348,7 @@ function montarMensagemWhats({ cliente, total, carrinho, pix }) {
   const linhas = linhasResumoPedido(carrinho);
   const copiaCola = pix?.qrCode || pix?.copiaCola || "";
   return [
-    `*Movyo Food*`,
+    `*MV Sistemas*`,
     `Pedido de balcão`,
     ``,
     `Cliente: ${cliente || "Cliente balcão"}`,
@@ -366,7 +366,7 @@ function montarMensagemWhats({ cliente, total, carrinho, pix }) {
 function montarMensagemConfirmacaoWhats({ cliente, total, carrinho }) {
   const linhas = linhasResumoPedido(carrinho);
   return [
-    `*Movyo Food*`,
+    `*MV Sistemas*`,
     `Pagamento aprovado ✅`,
     ``,
     `Cliente: ${cliente || "Cliente balcão"}`,
@@ -383,7 +383,7 @@ function OptionRow({ label, selected, type = "radio", disabled, onPress }) {
   const iconName = type === "checkbox" ? (selected ? "checkbox" : "square-outline") : selected ? "radio-button-on" : "radio-button-off";
   return (
     <Pressable onPress={disabled ? undefined : onPress} style={[styles.optRow, disabled && { opacity: 0.55 }]}>
-      <Ionicons name={iconName} size={18} color={selected ? "#ff3b8a" : "#64748b"} />
+      <Ionicons name={iconName} size={18} color={selected ? "#087246" : "#64748b"} />
       <Text style={styles.optLabel}>{label}</Text>
     </Pressable>
   );
@@ -1056,7 +1056,7 @@ export default function BalcaoScreen({ navigation }) {
         {loading ? <ActivityIndicator /> : q.trim() ? (
           <View>
             <Text style={styles.sectionTitle}>Resultado da busca</Text>
-            {filtered.map((p) => (<Pressable key={p._id} onPress={() => addProduto(p)} style={styles.product}>{p.imagem ? <Image source={{ uri: p.imagem }} style={styles.img} /> : <View style={styles.imgFallback}><Ionicons name="fast-food-outline" size={20} color="#64748b" /></View>}<View style={{ flex: 1 }}><Text style={styles.prodName}>{p.nome}</Text><Text style={styles.prodSub}>{categoriaProduto(p)} • {money(p.precoBase)} {p.imprimir ? "• produção" : ""}{produtoTemOpcoes(p) ? " • opções" : ""}</Text></View><Ionicons name="add-circle" size={28} color="#ff3b8a" /></Pressable>))}
+            {filtered.map((p) => (<Pressable key={p._id} onPress={() => addProduto(p)} style={styles.product}>{p.imagem ? <Image source={{ uri: p.imagem }} style={styles.img} /> : <View style={styles.imgFallback}><Ionicons name="fast-food-outline" size={20} color="#64748b" /></View>}<View style={{ flex: 1 }}><Text style={styles.prodName}>{p.nome}</Text><Text style={styles.prodSub}>{categoriaProduto(p)} • {money(p.precoBase)} {p.imprimir ? "• produção" : ""}{produtoTemOpcoes(p) ? " • opções" : ""}</Text></View><Ionicons name="add-circle" size={28} color="#087246" /></Pressable>))}
           </View>
         ) : (
           <View>
@@ -1064,7 +1064,7 @@ export default function BalcaoScreen({ navigation }) {
             <View style={styles.categoryGrid}>
               {categorias.map((cat, idx) => (
                 <Pressable key={cat.nome} onPress={() => setCategoriaAberta(cat.nome)} style={styles.categoryCard}>
-                  <View style={styles.categoryIcon}><Ionicons name={idx % 2 ? "restaurant-outline" : "fast-food-outline"} size={20} color="#ff3b8a" /></View>
+                  <View style={styles.categoryIcon}><Ionicons name={idx % 2 ? "restaurant-outline" : "fast-food-outline"} size={20} color="#087246" /></View>
                   <Text style={styles.categoryName} numberOfLines={2}>{cat.nome}</Text>
                   <Text style={styles.categoryCount}>{cat.itens.length} item(ns)</Text>
                 </Pressable>
@@ -1110,7 +1110,7 @@ export default function BalcaoScreen({ navigation }) {
           <View style={[styles.card, pixPagoConfirmado && styles.pixPaidCard]}>
             <View style={styles.pixStatusHeader}>
               <View style={[styles.pixStatusIcon, pixPagoConfirmado ? styles.pixStatusIconPaid : styles.pixStatusIconWaiting]}>
-                <Ionicons name={pixPagoConfirmado ? "checkmark" : "qr-code-outline"} size={22} color={pixPagoConfirmado ? "#16a34a" : "#ff3b8a"} />
+                <Ionicons name={pixPagoConfirmado ? "checkmark" : "qr-code-outline"} size={22} color={pixPagoConfirmado ? "#16a34a" : "#087246"} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.cartTitle}>{pixPagoConfirmado ? "PIX pago" : "PIX aguardando pagamento"} • {money(pix.valor || total)}</Text>
@@ -1181,7 +1181,7 @@ export default function BalcaoScreen({ navigation }) {
                     <Text style={styles.prodName}>{p.nome}</Text>
                     <Text style={styles.prodSub}>{money(p.precoBase)} {p.imprimir ? "• produção" : ""}{produtoTemOpcoes(p) ? " • opções" : ""}</Text>
                   </View>
-                  <Ionicons name="add-circle" size={28} color="#ff3b8a" />
+                  <Ionicons name="add-circle" size={28} color="#087246" />
                 </Pressable>
               )}
             />
@@ -1336,7 +1336,7 @@ const styles = StyleSheet.create({
   search: { backgroundColor: "#fff", minHeight: 50, borderRadius: 18, paddingHorizontal: 14, marginBottom: 12, fontWeight: "800", borderWidth: 1, borderColor: "rgba(15,23,42,0.08)" },
   payRow: { flexDirection: "row", gap: 10 },
   payBtn: { flex: 1, minHeight: 44, borderRadius: 16, borderWidth: 1, borderColor: "#cbd5e1", alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 7 },
-  payActive: { backgroundColor: "#ff3b8a", borderColor: "#ff3b8a" },
+  payActive: { backgroundColor: "#087246", borderColor: "#087246" },
   payText: { color: "#083358", fontWeight: "900" },
   payTextActive: { color: "#fff" },
 
@@ -1359,7 +1359,7 @@ const styles = StyleSheet.create({
   bottomLabel: { color: "#64748b", fontWeight: "900", fontSize: 12 },
   bottomTotal: { color: "#0f172a", fontWeight: "900", fontSize: 22, marginTop: 1 },
   bottomPay: { color: "#64748b", fontWeight: "800", fontSize: 12, marginTop: 2 },
-  finishSticky: { minHeight: 52, minWidth: 132, borderRadius: 18, backgroundColor: "#ff3b8a", alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
+  finishSticky: { minHeight: 52, minWidth: 132, borderRadius: 18, backgroundColor: "#087246", alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
   product: { backgroundColor: "#fff", borderRadius: 20, padding: 10, marginBottom: 10, flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderColor: "rgba(15,23,42,0.08)" },
   img: { width: 54, height: 54, borderRadius: 14, backgroundColor: "#e2e8f0" },
   imgFallback: { width: 54, height: 54, borderRadius: 14, backgroundColor: "#e2e8f0", alignItems: "center", justifyContent: "center" },
@@ -1371,7 +1371,7 @@ const styles = StyleSheet.create({
   cartItem: { color: "#0f172a", fontWeight: "900" },
   cartDesc: { color: "#64748b", fontWeight: "700", marginTop: 2, fontSize: 12 },
   cartPrice: { color: "#083358", fontWeight: "900" },
-  finish: { minHeight: 50, borderRadius: 18, backgroundColor: "#ff3b8a", alignItems: "center", justifyContent: "center", marginTop: 14 },
+  finish: { minHeight: 50, borderRadius: 18, backgroundColor: "#087246", alignItems: "center", justifyContent: "center", marginTop: 14 },
   finishText: { color: "#fff", fontWeight: "900" },
   disabled: { opacity: 0.55 },
   secondary: { minHeight: 46, borderRadius: 16, backgroundColor: "#eef6ff", alignItems: "center", justifyContent: "center", marginTop: 10 },
@@ -1397,6 +1397,6 @@ const styles = StyleSheet.create({
   configFooter: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 12, borderTopWidth: 1, borderTopColor: "rgba(15,23,42,0.08)", paddingTop: 12 },
   configFooterLabel: { color: "#64748b", fontWeight: "800" },
   configFooterTotal: { color: "#0f172a", fontSize: 20, fontWeight: "900" },
-  primaryBtn: { minHeight: 48, borderRadius: 17, backgroundColor: "#ff3b8a", alignItems: "center", justifyContent: "center", paddingHorizontal: 18 },
+  primaryBtn: { minHeight: 48, borderRadius: 17, backgroundColor: "#087246", alignItems: "center", justifyContent: "center", paddingHorizontal: 18 },
   primaryText: { color: "#fff", fontWeight: "900" },
 });

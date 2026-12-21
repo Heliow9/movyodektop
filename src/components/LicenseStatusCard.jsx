@@ -72,7 +72,14 @@ export default function LicenseStatusCard({ info }) {
   const descontoPct = Number(billing?.descontoPercentual || 0);
   const cobranca = billing?.cobranca || null;
   const mostrarPix = !!billing?.mostrarPix;
-  const pixCode = cobranca?.qrCode || cobranca?.pixCopiaECola || "";
+  const isPontoCerto = billing?.source === "PONTO_CERTO";
+  const pixCode = cobranca?.pixCopyPaste || cobranca?.qrCode || cobranca?.pixCopiaECola || "";
+  const qrCodeBase64 = cobranca?.pixQrCode || cobranca?.qrCodeBase64 || "";
+  const digitableLine = cobranca?.digitableLine || "";
+  const boletoUrl = cobranca?.paymentUrl || cobranca?.pdfUrl || "";
+  const isProrata = Boolean(cobranca?.isProrata || billing?.isProrata);
+  const prorataDays = Number(cobranca?.prorataDays ?? billing?.prorataDays ?? 0);
+  const prorataCycleDays = Number(cobranca?.prorataCycleDays ?? billing?.prorataCycleDays ?? 0);
   const confirmed = paymentConfirmed || !!billing?.pagamentoConfirmado;
   const chipText = confirmed
     ? "Pago"
@@ -84,7 +91,8 @@ export default function LicenseStatusCard({ info }) {
         : `${info.daysLeft} ${info.daysLeft === 1 ? "dia" : "dias"}`
     : "Sem data";
   useEffect(() => {
-    if ((!pixCode && !cobranca?.paymentId) || confirmed) return undefined;
+    const shouldPoll = Boolean(cobranca?.id || cobranca?.paymentId || pixCode || digitableLine || boletoUrl);
+    if (!shouldPoll || confirmed) return undefined;
     let cancelled = false;
     let reloadTimer = null;
 
@@ -114,9 +122,10 @@ export default function LicenseStatusCard({ info }) {
       clearInterval(interval);
       if (reloadTimer) clearTimeout(reloadTimer);
     };
-  }, [pixCode, cobranca?.paymentId, confirmed]);
+  }, [pixCode, digitableLine, boletoUrl, cobranca?.id, cobranca?.paymentId, confirmed]);
 
   async function gerarPix() {
+    if (isPontoCerto) return;
     try {
       setPixLoading(true);
       setPixError("");
@@ -129,13 +138,19 @@ export default function LicenseStatusCard({ info }) {
     }
   }
 
-  async function copiarPix() {
-    if (!pixCode || typeof navigator === "undefined") return;
+  async function copiarTexto(value) {
+    if (!value || typeof navigator === "undefined") return;
     try {
-      await navigator.clipboard?.writeText(pixCode);
+      await navigator.clipboard?.writeText(value);
     } catch {
       // Permissao de clipboard pode falhar em alguns shells do Electron.
     }
+  }
+
+  function abrirBoleto() {
+    if (!boletoUrl) return;
+    if (window.electron?.openExternal) window.electron.openExternal(boletoUrl);
+    else window.open?.(boletoUrl, "_blank", "noopener,noreferrer");
   }
 
   return (
@@ -182,7 +197,7 @@ export default function LicenseStatusCard({ info }) {
               lineHeight: 1.1,
             }}
           >
-            LICENCA MOVYO
+            LICENCA MV Sistemas
           </Typography>
           <Typography sx={{ mt: 0.35, color: palette.titleColor, fontWeight: 950, fontSize: 17, lineHeight: 1.2 }}>
             {confirmed ? "Pagamento aprovado" : info?.title || "Status da licenca"}
@@ -196,7 +211,7 @@ export default function LicenseStatusCard({ info }) {
           {billing?.valorPlano > 0 ? (
             <Box sx={{ mt: 1.1, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
               <Typography sx={{ color: "#334155", fontSize: 12.5, fontWeight: 800 }}>
-                Plano {billing.planoNome || billing.planoCodigo || "Movyo"}: {formatBRL(billing.valorPlano)}
+                Plano {billing.planoNome || billing.planoCodigo || "MV Sistemas"}: {formatBRL(billing.valorPlano)}
               </Typography>
               {descontoPct > 0 ? (
                 <Chip
@@ -208,7 +223,10 @@ export default function LicenseStatusCard({ info }) {
               <Typography sx={{ color: "#111827", fontSize: 12.5, fontWeight: 950 }}>
                 Total: {formatBRL(billing.valorFinal)}
               </Typography>
-              {mostrarPix ? (
+              {isProrata && prorataDays > 0 && prorataCycleDays > 0 ? (
+                <Chip size="small" label={`1ª cobrança proporcional • ${prorataDays}/${prorataCycleDays} dias`} sx={{ bgcolor: "#e0f2fe", color: "#075985", fontWeight: 950, borderRadius: 999 }} />
+              ) : null}
+              {mostrarPix && !isPontoCerto ? (
                 <Button
                   size="small"
                   variant="contained"
@@ -220,13 +238,21 @@ export default function LicenseStatusCard({ info }) {
                     textTransform: "none",
                     fontWeight: 950,
                     px: 1.6,
-                    bgcolor: "#ff3b8a",
+                    bgcolor: "#087246",
                     "&:hover": { bgcolor: "#e11d72" },
                   }}
                 >
                   {pixCode ? "Pix gerado" : "Gerar Pix"}
                 </Button>
               ) : null}
+            </Box>
+          ) : null}
+
+          {isPontoCerto && cobranca && !confirmed ? (
+            <Box sx={{ mt: 1, display: "flex", gap: 0.8, flexWrap: "wrap" }}>
+              {boletoUrl ? <Button size="small" variant="contained" onClick={abrirBoleto} sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}>Abrir boleto</Button> : null}
+              {digitableLine ? <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={()=>copiarTexto(digitableLine)} sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}>Copiar linha digitável</Button> : null}
+              {pixCode ? <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={()=>copiarTexto(pixCode)} sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}>Copiar Pix</Button> : null}
             </Box>
           ) : null}
 
@@ -244,10 +270,10 @@ export default function LicenseStatusCard({ info }) {
 
           {pixCode ? (
             <Box sx={{ mt: 1, display: "flex", alignItems: "center", gap: 1.2, flexWrap: "wrap" }}>
-              {cobranca?.qrCodeBase64 ? (
+              {qrCodeBase64 ? (
                 <Box
                   component="img"
-                  src={`data:image/png;base64,${cobranca.qrCodeBase64}`}
+                  src={`data:image/png;base64,${qrCodeBase64}`}
                   alt="QR Code Pix da mensalidade"
                   sx={{
                     width: { xs: 154, sm: 178 },
@@ -272,9 +298,9 @@ export default function LicenseStatusCard({ info }) {
                   {pixCode}
                 </Typography>
               </Box>
-              <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={copiarPix} sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}>
+              {!isPontoCerto ? <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={()=>copiarTexto(pixCode)} sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}>
                 Copiar
-              </Button>
+              </Button> : null}
             </Box>
           ) : null}
         </Box>

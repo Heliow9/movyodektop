@@ -50,7 +50,7 @@ function getRestaurantName(dados = {}, printSettings = {}) {
     dados?.empresa?.nomeFantasia,
     dados?.loja?.nome,
     dados?.estabelecimento?.nome
-  ) || "Movyo Food";
+  ) || "MV Sistemas";
 }
 function wrapText(text, columns) {
   const maxCol = Number(columns) || 48;

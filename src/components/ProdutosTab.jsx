@@ -1,4 +1,4 @@
-// ProdutosTab.jsx – Movyo turbinada (UI/UX) + vínculo Produto -> Receita (Estoque Avançado)
+// ProdutosTab.jsx – MV Sistemas turbinada (UI/UX) + vínculo Produto -> Receita (Estoque Avançado)
 // ✅ PLUS: imagens favoritas no BACKEND, upload local e importação de URL para o servidor
 // ✅ PLUS: switches Destaque, Impressão e Ativo na Vitrine
 //
@@ -48,6 +48,13 @@ import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import axios from "axios";
 import { attachAccessGuardInterceptor } from "../services/api";
 import ProdutoIaAssistente from "./ProdutoIaAssistente";
+import SugestaoPrecoRestaurante from "./SugestaoPrecoRestaurante";
+import ReajusteCategoriaRestaurante from "./ReajusteCategoriaRestaurante";
+import CatalogImage from "./CatalogImage";
+import brandMark from "../assets/brand-mark.png";
+import { cacheCatalogImages } from "../utils/catalogImageCache";
+import { readOrderSnapshot, saveOrderSnapshot } from "../utils/offlineOrderCache.mjs";
+import { LEGACY_PRODUCT_PLACEHOLDER as MOCK_IMAGE, resolveCatalogProductImage as catalogImageUrl } from "../utils/resolveAssetUrl";
 
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -75,8 +82,7 @@ import SchoolRoundedIcon from "@mui/icons-material/SchoolRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
-const MOCK_IMAGE =
-  "https://cdn.pixabay.com/photo/2017/12/09/08/18/pizza-3007395_960_720.jpg";
+const catalogPrice = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 // ---------- Auth token ----------
 function getToken() {
@@ -173,6 +179,7 @@ function uniqUrls(urls) {
 
 // ✅ Card de imagem reutilizável (favoritas/resultados)
 function ImageCard({
+  restauranteId,
   url,
   thumb,
   isFav,
@@ -199,10 +206,11 @@ function ImageCard({
       onClick={onSelect}
       title="Clique para selecionar"
     >
-      <Box
-        component="img"
-        src={imgSrc}
-        alt="imagem"
+      <CatalogImage
+        restauranteId={restauranteId}
+        src={catalogImageUrl(imgSrc)}
+        fallback={brandMark}
+        alt="Imagem da biblioteca"
         loading="lazy"
         sx={{
           width: "100%",
@@ -210,9 +218,6 @@ function ImageCard({
           objectFit: "cover",
           display: "block",
           background: "#f1f5f9",
-        }}
-        onError={(e) => {
-          e.currentTarget.src = MOCK_IMAGE;
         }}
       />
 
@@ -260,14 +265,20 @@ function ImageCard({
 export default function ProdutosTab({ handleSnackbar }) {
   const restauranteId = localStorage.getItem("_id");
 
-  const [categorias, setCategorias] = useState([]);
-  const [produtos, setProdutos] = useState([]);
+  const [categorias, setCategorias] = useState(
+    () => readOrderSnapshot(restauranteId, "categorias")?.items || []
+  );
+  const [produtos, setProdutos] = useState(
+    () => readOrderSnapshot(restauranteId, "produtos-cadastro")?.items || []
+  );
   const [produtoDestaqueId, setProdutoDestaqueId] = useState(null);
   const [produtoDuplicandoId, setProdutoDuplicandoId] = useState(null);
   const [impressaoUsuarioDefiniu, setImpressaoUsuarioDefiniu] = useState(false);
+  const [catalogoOffline, setCatalogoOffline] = useState(false);
 
   const produtoRefs = useRef({});
   const formRef = useRef(null);
+  const favoritasSincronizadas = useRef(false);
 
   // -------- Receitas (estoque avançado) --------
   const [receitas, setReceitas] = useState([]);
@@ -342,6 +353,7 @@ export default function ProdutosTab({ handleSnackbar }) {
   });
 
   const [produtoEditandoId, setProdutoEditandoId] = useState(null);
+  const [reajusteCategorias, setReajusteCategorias] = useState({});
   const [categoriaErro, setCategoriaErro] = useState(false);
 
   // Filtros de UI
@@ -366,12 +378,18 @@ export default function ProdutosTab({ handleSnackbar }) {
   const [imgLoading, setImgLoading] = useState(false);
   const [imgError, setImgError] = useState("");
   const [imgResults, setImgResults] = useState([]); // [{url, thumb}]
-  const [favImages, setFavImages] = useState([]);
+  const [favImages, setFavImages] = useState(
+    () => readOrderSnapshot(restauranteId, "imagens-favoritas")?.items || []
+  );
   const [favLoading, setFavLoading] = useState(false);
   const [imgTab, setImgTab] = useState(0); // 0 = Favoritas, 1 = Resultados
   const [imgUrlInput, setImgUrlInput] = useState("");
   const [imgImporting, setImgImporting] = useState(false);
   const imgFileInputRef = useRef(null);
+
+  useEffect(() => {
+    saveOrderSnapshot(restauranteId, "imagens-favoritas", favImages);
+  }, [restauranteId, favImages]);
 
   const fetchFavoritas = async (silent = false) => {
     try {
@@ -381,7 +399,8 @@ export default function ProdutosTab({ handleSnackbar }) {
       setFavImages(uniqUrls(list));
     } catch (err) {
       console.error("Erro ao buscar favoritas:", err);
-      setFavImages([]);
+      if (!err.response && favImages.length) return;
+      if (err.response) setFavImages([]);
       handleSnackbar?.("Erro ao carregar favoritas", "error");
     } finally {
       if (!silent) setFavLoading(false);
@@ -419,11 +438,12 @@ export default function ProdutosTab({ handleSnackbar }) {
 
   const syncFavoritasFromProdutos = async (listaProdutos) => {
     try {
-      const urls = uniqUrls((listaProdutos || []).map((p) => p?.imagem).filter(Boolean));
+      const urls = uniqUrls((listaProdutos || []).map((p) => p?.imagem).filter((url) => url && url !== MOCK_IMAGE));
       if (!urls.length) return;
       const r = await imagensApi.post("/favoritas/sync", { urls });
       const list = Array.isArray(r.data) ? r.data : r.data?.data || [];
       setFavImages(uniqUrls(list));
+      favoritasSincronizadas.current = true;
     } catch (err) {
       console.warn("syncFavoritasFromProdutos falhou:", err);
     }
@@ -437,6 +457,7 @@ export default function ProdutosTab({ handleSnackbar }) {
     setImgUrlInput("");
     setImgModalOpen(true);
     await fetchFavoritas(true);
+    if (!favoritasSincronizadas.current && navigator.onLine !== false) await syncFavoritasFromProdutos(produtos);
   };
 
   const openImageModalWithQuery = async (query) => {
@@ -447,6 +468,7 @@ export default function ProdutosTab({ handleSnackbar }) {
     setImgUrlInput("");
     setImgModalOpen(true);
     await fetchFavoritas(true);
+    if (!favoritasSincronizadas.current && navigator.onLine !== false) await syncFavoritasFromProdutos(produtos);
   };
 
   const closeImageModal = () => {
@@ -614,8 +636,15 @@ export default function ProdutosTab({ handleSnackbar }) {
   const fetchCategorias = async () => {
     try {
       const res = await axios.get(`${API_URL}/api/categorias/${restauranteId}`);
-      setCategorias(res.data || []);
+      const items = Array.isArray(res.data) ? res.data : [];
+      setCategorias(items);
+      saveOrderSnapshot(restauranteId, "categorias", items);
     } catch (e) {
+      const cached = !e.response && readOrderSnapshot(restauranteId, "categorias");
+      if (cached) {
+        setCategorias(cached.items);
+        return;
+      }
       console.error("Erro ao buscar categorias:", e);
       handleSnackbar?.("Erro ao carregar categorias", "error");
       setCategorias([]);
@@ -632,15 +661,32 @@ export default function ProdutosTab({ handleSnackbar }) {
         imagem: p.imagem || MOCK_IMAGE,
       }));
       setProdutos(comImagem);
-
-      // ✅ sincroniza imagens usadas para virar favoritas no backend
-      await syncFavoritasFromProdutos(comImagem);
+      setCatalogoOffline(false);
+      saveOrderSnapshot(restauranteId, "produtos-cadastro", comImagem);
+      void cacheCatalogImages(restauranteId, comImagem.map((item) => ({ imagem: catalogImageUrl(item.imagem) })));
     } catch (e) {
+      const cached = !e.response && readOrderSnapshot(restauranteId, "produtos-cadastro");
+      if (cached) {
+        setProdutos(cached.items);
+        setCatalogoOffline(true);
+        return;
+      }
       console.error("Erro ao buscar produtos:", e);
       handleSnackbar?.("Erro ao carregar produtos", "error");
       setProdutos([]);
     }
   };
+
+  async function aplicarReajusteCategoria(categoriaId, payload) {
+    try {
+      const { data } = await axios.put(`${API_URL}/api/produtos/${restauranteId}/categorias/${categoriaId}/reajuste`, payload);
+      await fetchProdutos();
+      handleSnackbar?.(`${data.alterados} produto(s) com preço atualizado.`, "success");
+    } catch (error) {
+      if (error.response?.status === 409 || !error.response) await fetchProdutos();
+      throw error;
+    }
+  }
 
   const limparFormulario = () => {
     setProdutoForm({
@@ -785,7 +831,7 @@ export default function ProdutosTab({ handleSnackbar }) {
         ...prev,
         extras: {
           ...prev.extras,
-          [tipoExtra]: [...(prev.extras[tipoExtra] || []), { nome: temp.nome, preco: precoFloat }],
+          [tipoExtra]: [...(prev.extras[tipoExtra] || []), { nome: temp.nome, preco: precoFloat, pausado: false }],
         },
       }));
 
@@ -901,6 +947,18 @@ export default function ProdutosTab({ handleSnackbar }) {
       const novaLista = produtoForm[key].filter((_, i) => i !== index);
       setProdutoForm((prev) => ({ ...prev, [key]: novaLista }));
     }
+  };
+
+  const handleToggleExtraPaused = (tipoExtra, index) => {
+    setProdutoForm((prev) => ({
+      ...prev,
+      extras: {
+        ...prev.extras,
+        [tipoExtra]: (prev.extras?.[tipoExtra] || []).map((item, itemIndex) =>
+          itemIndex === index ? { ...item, pausado: !item.pausado } : item
+        ),
+      },
+    }));
   };
 
   const moverProduto = (categoriaId, produtoId, direcao) => {
@@ -1178,11 +1236,31 @@ export default function ProdutosTab({ handleSnackbar }) {
                 {(produtoForm.extras?.[extra.nome] || []).length ? (
                   <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                     {(produtoForm.extras?.[extra.nome] || []).map((item, index) => (
-                      <Chip
-                        key={index}
-                        label={`${item.nome} • R$ ${Number(item.preco || 0).toFixed(2)}`}
-                        onDelete={() => handleRemoveItem(null, index, extra.nome)}
-                      />
+                      <Paper
+                        key={`${item.nome}-${index}`}
+                        variant="outlined"
+                        sx={{ px: 1, py: 0.35, borderRadius: 2, bgcolor: item.pausado ? "rgba(239,68,68,0.06)" : "white" }}
+                      >
+                        <Stack direction="row" alignItems="center" spacing={0.5}>
+                          <Chip
+                            size="small"
+                            color={item.pausado ? "default" : "success"}
+                            label={`${item.nome} • R$ ${Number(item.preco || 0).toFixed(2)}`}
+                            onDelete={() => handleRemoveItem(null, index, extra.nome)}
+                          />
+                          <FormControlLabel
+                            sx={{ m: 0, ml: 0.25 }}
+                            control={
+                              <Switch
+                                size="small"
+                                checked={!item.pausado}
+                                onChange={() => handleToggleExtraPaused(extra.nome, index)}
+                              />
+                            }
+                            label={item.pausado ? "Pausado" : "Disponível"}
+                          />
+                        </Stack>
+                      </Paper>
                     ))}
                   </Box>
                 ) : (
@@ -1290,11 +1368,9 @@ const produtosPorCategoria = useMemo(() => {
   const categoriaSelecionada = categorias.find((c) => c._id === produtoForm.categoria);
 
   return (
-    <Paper
+    <Box
       sx={{
-        p: 2.5,
-        borderRadius: 3,
-        background: "linear-gradient(180deg, rgba(248,250,252,0.95), #ffffff)",
+        minWidth: 0,
       }}
     >
       {/* ---------- MODAL BUSCA DE IMAGENS + FAVORITAS (BACKEND) ---------- */}
@@ -1515,6 +1591,7 @@ const produtosPorCategoria = useMemo(() => {
                     {favImages.map((url) => (
                       <Grid item xs={6} sm={4} md={3} key={url}>
                         <ImageCard
+                          restauranteId={restauranteId}
                           url={url}
                           thumb={url}
                           isFav={true}
@@ -1577,6 +1654,7 @@ const produtosPorCategoria = useMemo(() => {
                     {imgResults.map((it) => (
                       <Grid item xs={6} sm={4} md={3} key={it.url}>
                         <ImageCard
+                          restauranteId={restauranteId}
                           url={it.url}
                           thumb={it.thumb || it.url}
                           isFav={isFav(it.url)}
@@ -1619,30 +1697,23 @@ const produtosPorCategoria = useMemo(() => {
       </Dialog>
 
       {/* ---------- TOPO: título + mini resumo ---------- */}
-      <Box sx={{ mb: 2 }}>
-        <Typography variant="h6" sx={{ fontWeight: 1000 }}>
-          Produtos
-        </Typography>
-        <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          Cadastre e organize seus produtos, vincule com receitas do estoque e personalize opções (sabores, bordas, adicionais e extras).
-        </Typography>
-      </Box>
+      {catalogoOffline && <Alert severity="info" sx={{ mb: 2 }}>Exibindo o catálogo salvo neste dispositivo.</Alert>}
 
       {/* ---------- FORMULÁRIO ---------- */}
       <Paper
         elevation={0}
         sx={{
-          p: 2,
+          p: { xs: 2, md: 3 },
           borderRadius: 3,
-          border: "1px solid rgba(148,163,184,0.35)",
-          bgcolor: "rgba(2,6,23,0.01)",
+          border: "1px solid #dce6e9",
+          bgcolor: "#fff",
           mb: 2,
         }}
       >
         <Box ref={formRef} sx={{ mb: 1 }}>
           <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, mb: 1 }}>
             <Box>
-              <Typography sx={{ fontWeight: 1000 }}>
+              <Typography component="h2" variant="h6" fontWeight={800} sx={{ color: "#073259" }}>
                 {produtoEditandoId ? "Editar produto" : "Cadastrar novo produto"}
               </Typography>
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -1815,6 +1886,13 @@ const produtosPorCategoria = useMemo(() => {
                     }}
                   />
                 </Grid>
+
+                {produtoEditandoId && <Grid item xs={12}>
+                  <SugestaoPrecoRestaurante key={produtoEditandoId}
+                    precoAtual={produtos.find((produto) => produto._id === produtoEditandoId)?.precoBase}
+                    categoryPercentage={reajusteCategorias[produtoForm.categoria]}
+                    onApply={(precoBase) => setProdutoForm((previous) => ({ ...previous, precoBase }))} />
+                </Grid>}
 
                 {/* ✅ NOVO: Destaque */}
                 <Grid item xs={12} sm={4}>
@@ -2011,13 +2089,11 @@ const produtosPorCategoria = useMemo(() => {
                       bgcolor: "rgba(255,255,255,0.75)",
                     }}
                   >
-                    <Box
-                      component="img"
-                      src={produtoForm.imagem || MOCK_IMAGE}
-                      alt="preview"
-                      onError={(e) => {
-                        e.currentTarget.src = MOCK_IMAGE;
-                      }}
+                    <CatalogImage
+                      restauranteId={restauranteId}
+                      src={catalogImageUrl(produtoForm.imagem)}
+                      fallback={brandMark}
+                      alt="Prévia da foto do produto"
                       sx={{
                         width: 92,
                         height: 58,
@@ -2087,7 +2163,7 @@ const produtosPorCategoria = useMemo(() => {
                     px: 3,
                     backgroundImage: produtoEditandoId
                       ? "linear-gradient(135deg, #2563eb, #1d4ed8)"
-                      : "linear-gradient(135deg, #ff3b8a, #ff9b2d)",
+                      : "linear-gradient(135deg, #087246, #073259)",
                   }}
                 >
                   {produtoEditandoId ? "Salvar alterações" : "Cadastrar produto"}
@@ -2136,7 +2212,7 @@ const produtosPorCategoria = useMemo(() => {
               }}
               sx={{ textTransform: "none", fontWeight: 900 }}
             >
-              Reset
+              Limpar filtros
             </Button>
           </Box>
         </Box>
@@ -2200,7 +2276,7 @@ const produtosPorCategoria = useMemo(() => {
       </Paper>
 
       {/* ---------- LISTA ---------- */}
-      <Typography variant="h6" gutterBottom sx={{ fontWeight: 1000, mb: 1.5 }}>
+      <Typography component="h2" variant="h6" sx={{ fontWeight: 800, mb: 1.5, color: "#073259" }}>
         Produtos cadastrados
       </Typography>
 
@@ -2252,6 +2328,13 @@ const produtosPorCategoria = useMemo(() => {
               </AccordionSummary>
 
               <AccordionDetails>
+                <ReajusteCategoriaRestaurante categoria={cat}
+                  produtos={produtos.filter((produto) => (produto.categoria?._id || produto.categoria) === cat._id)}
+                  percentage={reajusteCategorias[cat._id] || ""}
+                  onChange={(value) => setReajusteCategorias((previous) => ({ ...previous, [cat._id]: value }))}
+                  onApply={(payload) => aplicarReajusteCategoria(cat._id, payload)}
+                  blocked={Boolean(produtoEditandoId) && produtoForm.categoria === cat._id}
+                  offline={catalogoOffline} />
                 <Grid container spacing={2}>
                   {produtosCat.map((prod) => {
                     const receitaId = String(prod?.receita?._id || prod?.receita || "");
@@ -2259,46 +2342,56 @@ const produtosPorCategoria = useMemo(() => {
 
                     return (
                       <Grid item xs={12} md={6} key={prod._id}>
-                        <Paper
+                        <Paper elevation={0}
                           ref={(el) => (produtoRefs.current[prod._id] = el)}
                           sx={{
                             p: 2,
-                            display: "flex",
+                            display: "grid",
+                            gridTemplateColumns: { xs: "76px minmax(0, 1fr)", sm: "100px minmax(0, 1fr)" },
                             gap: 2,
-                            alignItems: "flex-start",
-                            borderRadius: 2.5,
-                            border: "1px solid rgba(148,163,184,0.35)",
+                            alignItems: "start",
+                            borderRadius: 3,
+                            border: "1px solid #dce6e9",
+                            height: "100%",
                             backgroundColor: prod._id === produtoDestaqueId ? "rgba(255, 249, 196, 0.8)" : "white",
                             transition: "background-color 0.5s ease, transform 0.12s ease",
                             "&:hover": { transform: "translateY(-1px)" },
                           }}
                         >
                           {/* Imagem + infos */}
-                          <Box sx={{ width: 180, flexShrink: 0 }}>
-                            <Box
-                              component="img"
-                              src={prod.imagem || MOCK_IMAGE}
+                            <CatalogImage
+                              restauranteId={restauranteId}
+                              src={catalogImageUrl(prod.imagem)}
+                              fallback={brandMark}
+                              alt=""
                               sx={{
                                 width: "100%",
-                                height: 110,
+                                aspectRatio: "1",
+                                display: "block",
                                 objectFit: "cover",
                                 borderRadius: 1.5,
                                 mb: 1,
                                 border: "1px solid rgba(148,163,184,0.35)",
                                 background: "#f1f5f9",
                               }}
-                              onError={(e) => {
-                                e.currentTarget.src = MOCK_IMAGE;
-                              }}
                             />
 
-                            <Typography fontWeight={1000} sx={{ fontSize: "0.95rem", lineHeight: 1.2 }}>
+                          <Box sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                            <Typography fontWeight={800} sx={{ color: "#073259", lineHeight: 1.25 }}>
                               {prod.nome}
                             </Typography>
 
-                            <Typography variant="body2" sx={{ fontWeight: 900 }}>
-                              R$ {Number(prod.precoBase || 0).toFixed(2)}
+                            <Typography variant="body1" sx={{ fontWeight: 800, color: "#087246", mt: 0.25 }}>
+                              {catalogPrice.format(Number(prod.precoBase || 0))}
                             </Typography>
+                            {prod.descricao && (
+                              <Typography variant="body2" color="text.secondary" sx={{
+                                mt: 0.5, display: "-webkit-box", WebkitLineClamp: 2,
+                                WebkitBoxOrient: "vertical", overflow: "hidden",
+                              }}>
+                                {prod.descricao}
+                              </Typography>
+                            )}
 
                             <Box sx={{ mt: 0.8, display: "flex", flexWrap: "wrap", gap: 0.6 }}>
                               <Chip
@@ -2349,7 +2442,7 @@ const produtosPorCategoria = useMemo(() => {
                                       height: 20,
                                       fontSize: "0.7rem",
                                       borderRadius: 999,
-                                      bgcolor: "rgba(255,59,138,0.10)",
+                                      bgcolor: "rgba(8,114,70,0.10)",
                                       fontWeight: 1000,
                                     }}
                                   />
@@ -2359,14 +2452,14 @@ const produtosPorCategoria = useMemo(() => {
                           </Box>
 
                           {/* Conteúdo / ações */}
-                          <Box flex={1} sx={{ minWidth: 0 }}>
+                          <Box sx={{ gridColumn: "1 / -1", minWidth: 0, borderTop: "1px solid #e6ecef", pt: 1 }}>
                             <Box
                               sx={{
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "space-between",
                                 gap: 1,
-                                mb: 1,
+                                flexWrap: "wrap",
                               }}
                             >
                               <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", alignItems: "center" }}>
@@ -2484,18 +2577,6 @@ const produtosPorCategoria = useMemo(() => {
                               />
                             </Box>
 
-                            <Typography
-                              variant="body2"
-                              sx={{
-                                color: prod.descricao ? "text.primary" : "text.secondary",
-                                display: "-webkit-box",
-                                WebkitLineClamp: 3,
-                                WebkitBoxOrient: "vertical",
-                                overflow: "hidden",
-                              }}
-                            >
-                              {prod.descricao || "Sem descrição"}
-                            </Typography>
                           </Box>
                         </Paper>
                       </Grid>
@@ -2507,7 +2588,7 @@ const produtosPorCategoria = useMemo(() => {
           );
         })
       )}
-    </Paper>
+    </Box>
   );
 }
 
@@ -2623,14 +2704,14 @@ function PizzaRecipeMapping({ produtoForm, setProdutoForm, receitas, loadingRece
         mt: 2,
         p: { xs: 1.5, md: 2 },
         borderRadius: 3,
-        border: "1px solid rgba(255,59,138,.18)",
-        background: "linear-gradient(135deg, rgba(255,59,138,.055), rgba(255,155,45,.05))",
+        border: "1px solid rgba(8,114,70,.18)",
+        background: "linear-gradient(135deg, rgba(8,114,70,.055), rgba(7,50,89,.05))",
       }}
     >
       <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" gap={1}>
         <Box>
           <Stack direction="row" gap={1} alignItems="center">
-            <LocalPizzaRoundedIcon sx={{ color: "#ff3b8a" }} />
+            <LocalPizzaRoundedIcon sx={{ color: "#087246" }} />
             <Typography sx={{ fontWeight: 1000 }}>Composição do estoque multisabor</Typography>
           </Stack>
           <Typography sx={{ mt: 0.45, fontSize: 12.5, color: "text.secondary" }}>
@@ -2749,7 +2830,7 @@ function PizzaTutorialDialog({ open, onClose }) {
       example: "Bordas e adicionais são consumidos integralmente; sabores são fracionados.",
     },
     {
-      title: "4. O Movyo calcula a fração",
+      title: "4. O MV Sistemas calcula a fração",
       text: "O preço pode usar maior valor ou média, mas o estoque sempre segue a divisão física.",
       example: "½ Calabresa + ½ Frango = base inteira + 50% de cada receita de sabor.",
     },
@@ -2760,12 +2841,12 @@ function PizzaTutorialDialog({ open, onClose }) {
       <DialogTitle sx={{ pb: 1 }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center">
           <Stack direction="row" gap={1.2} alignItems="center">
-            <Box sx={{ width: 42, height: 42, borderRadius: 3, display: "grid", placeItems: "center", color: "white", background: "linear-gradient(135deg,#ff3b8a,#ff9b2d)" }}>
+            <Box sx={{ width: 42, height: 42, borderRadius: 3, display: "grid", placeItems: "center", color: "white", background: "linear-gradient(135deg,#087246,#073259)" }}>
               <LocalPizzaRoundedIcon />
             </Box>
             <Box>
               <Typography sx={{ fontWeight: 1000, fontSize: 20 }}>Tutorial: estoque de pizza multisabor</Typography>
-              <Typography sx={{ fontSize: 12.5, color: "text.secondary" }}>Configure uma vez; o Movyo fraciona cada pedido automaticamente.</Typography>
+              <Typography sx={{ fontSize: 12.5, color: "text.secondary" }}>Configure uma vez; o MV Sistemas fraciona cada pedido automaticamente.</Typography>
             </Box>
           </Stack>
           <IconButton aria-label="Fechar tutorial" onClick={onClose}><CloseIcon /></IconButton>
@@ -2777,7 +2858,7 @@ function PizzaTutorialDialog({ open, onClose }) {
             <Paper key={step.title} elevation={0} sx={{ p: 1.7, borderRadius: 3, border: "1px solid rgba(15,23,42,.08)" }}>
               <Typography sx={{ fontWeight: 950, color: "#0f172a" }}>{step.title}</Typography>
               <Typography sx={{ mt: 0.55, fontSize: 13, color: "#475569" }}>{step.text}</Typography>
-              <Box sx={{ mt: 1.2, p: 1.1, borderRadius: 2, bgcolor: "rgba(255,59,138,.06)", color: "#9d174d", fontSize: 12, fontWeight: 800 }}>
+              <Box sx={{ mt: 1.2, p: 1.1, borderRadius: 2, bgcolor: "rgba(8,114,70,.06)", color: "#9d174d", fontSize: 12, fontWeight: 800 }}>
                 {step.example}
               </Box>
             </Paper>
@@ -2788,7 +2869,7 @@ function PizzaTutorialDialog({ open, onClose }) {
         </Alert>
       </DialogContent>
       <DialogActions sx={{ p: 2 }}>
-        <Button onClick={onClose} variant="contained" sx={{ borderRadius: 2.5, textTransform: "none", fontWeight: 950, background: "linear-gradient(135deg,#ff3b8a,#ff9b2d)" }}>
+        <Button onClick={onClose} variant="contained" sx={{ borderRadius: 2.5, textTransform: "none", fontWeight: 950, background: "linear-gradient(135deg,#087246,#073259)" }}>
           Entendi, vamos configurar
         </Button>
       </DialogActions>

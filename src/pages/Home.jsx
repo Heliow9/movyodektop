@@ -15,6 +15,7 @@ import {
   Paper,
   Avatar,
   Button,
+  ButtonBase,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -44,6 +45,10 @@ import AssignmentIndIcon from "@mui/icons-material/AssignmentInd";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
 import KeyboardRoundedIcon from "@mui/icons-material/KeyboardRounded";
+import InboxOutlinedIcon from "@mui/icons-material/InboxOutlined";
+import RestaurantOutlinedIcon from "@mui/icons-material/RestaurantOutlined";
+import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined";
+import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
@@ -57,9 +62,12 @@ import { usePedidos } from "../contexts/PedidosContext";
 import { enviarParaImpressao, enviarParaImpressaoCozinha } from "../utils/enviarImpressao";
 import useHorarioFuncionamento from "../hooks/useHorarioFuncionamento";
 import { fetchMe, fetchPedidos, fetchCaixaAtual, fetchEntregadores } from "../services/api";
+import { clearDesktopStoreSession } from "../services/operationalConnection";
 import { createSocket } from "../services/sockets";
 import { verificarStatusBot, ligarBot, desligarBot, obterQrBot } from "../services/bot";
 import { resolveLogoUrl } from "../utils/resolveAssetUrl";
+import { useCatalogImage } from "../components/CatalogImage";
+import { readOrderSnapshot, saveOrderSnapshot } from "../utils/offlineOrderCache.mjs";
 import { getPedidoCreatedMs, getPedidoTimerStartMs } from "../utils/dateTime";
 
 // ✅ NOVO: modal do balcão separado
@@ -67,6 +75,7 @@ import PedidoBalcaoModal from "../components/PedidoBalcaoModal";
 import LicenseStatusCard from "../components/LicenseStatusCard";
 import OperationHealthBar from "../components/OperationHealthBar";
 import { getLicenseInfo, normalizeRestaurantData } from "../utils/licenseInfo";
+import { clearLicenseCache } from "../utils/offlineLicense";
 import { hasPlanFeature, saveStoredPlan } from "../utils/planRules";
 import OrderMilestoneCelebration from "../components/OrderMilestoneCelebration";
 import { getOrderSequenceMilestone } from "../utils/orderMilestones.mjs";
@@ -474,7 +483,7 @@ function formatPedidoServidor(p) {
 /* -----------------------------------------------------------
 KPI CARD
 ----------------------------------------------------------- */
-const KpiCard = ({ title, value, subtitle = "Atualizado agora", accent = "#ff3b8a", icon = null, onClick }) => (
+const KpiCard = ({ title, value, subtitle = "Atualizado agora", accent = "#087246", icon = null, onClick }) => (
   <Paper
     elevation={3}
     sx={{
@@ -564,6 +573,12 @@ const KpiCard = ({ title, value, subtitle = "Atualizado agora", accent = "#ff3b8
 /* -----------------------------------------------------------
 Pedido Card / Colunas
 ----------------------------------------------------------- */
+const ETAPAS_PEDIDOS = {
+  pago: { titulo: "Recebidos", icone: InboxOutlinedIcon, cor: "#9a5b0b", fundo: "#fff6e5", vazio: "Aguardando novos pedidos" },
+  em_producao: { titulo: "Produção", icone: RestaurantOutlinedIcon, cor: "#174e8c", fundo: "#eaf3ff", vazio: "Nenhum pedido em preparo" },
+  em_entrega: { titulo: "Entrega", icone: LocalShippingOutlinedIcon, cor: "#087246", fundo: "#e7f6ee", vazio: "Nenhum pedido para entrega" },
+};
+
 const PedidoCard = ({
   pedido,
   status,
@@ -586,12 +601,6 @@ const PedidoCard = ({
     }),
     [pedido, status]
   );
-
-  const statusLabelMap = {
-    pago: "Recebido",
-    em_producao: "Em produção",
-    em_entrega: "Em entrega",
-  };
 
   const eta = useMemo(
     () => getPedidoEtaInfo(pedido, tempoMedioEntregaMin, nowMs),
@@ -636,12 +645,6 @@ const PedidoCard = ({
     };
   }, [eta]);
 
-  const statusColorMap = {
-    pago: "#0f766e",
-    em_producao: "#2563eb",
-    em_entrega: "#ea580c",
-  };
-
   const handleOpen = () => onOpenDetails?.(pedido);
   const statusOriginal = normKey(pedido?.statusOriginal || pedido?.status);
   const entregaAceita = status === "em_entrega" && (statusOriginal === "em_rota" || !!pedido?.aceitoEm);
@@ -658,18 +661,19 @@ const PedidoCard = ({
     : null;
 
   const podeEnviarEntrega = isPedidoVitrine(pedido);
-
-  const labelAvancar = useMemo(() => {
-    if (status === "pago") return "Produção";
-    if (status === "em_producao" && pedidoIfood && (ifoodDeliveryProvider === "IFOOD" || String(pedido?.externalOrderType || "").toUpperCase() !== "DELIVERY")) return ifoodReady ? "Pronto informado" : "Marcar pronto";
-    if (status === "em_producao") return podeEnviarEntrega ? "Entrega" : "Avançar";
-    return "Avançar";
-  }, [status, podeEnviarEntrega, pedidoIfood, ifoodDeliveryProvider, ifoodReady, pedido?.externalOrderType]);
+  const prontoIfood = pedidoIfood &&
+    (ifoodDeliveryProvider === "IFOOD" || String(pedido?.externalOrderType || "DELIVERY").toUpperCase() !== "DELIVERY");
+  const labelAvancar = status === "pago" ? "Iniciar produção"
+    : prontoIfood ? (ifoodReady ? "Pronto informado" : "Marcar pronto")
+      : podeEnviarEntrega ? "Enviar para entrega" : "Concluir preparo";
+  const entregaIntegrada = pedidoIfood && ifoodDeliveryProvider === "IFOOD";
+  const nomeCliente = pedido.cliente || pedido.nome || "Cliente";
 
   return (
     <Paper
       ref={dragRef}
-      elevation={2}
+      component="article"
+      elevation={0}
       onClick={handleOpen}
       onContextMenu={(event) => {
         if (!onContextMenuPedido) return;
@@ -678,36 +682,39 @@ const PedidoCard = ({
         onContextMenuPedido(event, pedido);
       }}
       sx={{
-        mb: 1.4,
         borderRadius: 2.5,
-        p: 1.35,
-        backgroundColor: pedidoIfood ? "#fff7f7" : entregaAceita ? "#ecfdf5" : aguardandoEntregador ? "#fff7ed" : "#ffffff",
-        border: entregaAceita
-          ? "1px solid rgba(34,197,94,0.55)"
-          : aguardandoEntregador
-            ? "1px solid rgba(249,115,22,0.45)"
-            : pedidoIfood ? "1px solid rgba(234,29,44,.45)" : "1px solid transparent",
-        boxShadow: isDragging
-          ? "0 0 0 2px rgba(59,130,246,0.6)"
-          : "0 5px 16px rgba(15,23,42,0.08)",
+        p: 1.5,
+        backgroundColor: "#fff",
+        border: "1px solid #dce6ec",
+        borderLeftWidth: 3,
+        borderLeftColor: eta.level === "late" ? "#b91c1c" : ETAPAS_PEDIDOS[status].cor,
+        boxShadow: isDragging ? "0 0 0 2px #2563eb" : "0 2px 6px rgba(15,23,42,0.05)",
         opacity: isDragging ? 0.7 : 1,
         cursor: "pointer",
-        transition: "all 0.15s ease",
         "&:hover": {
-          transform: "translateY(-2px)",
-          boxShadow: "0 10px 25px rgba(15,23,42,0.18)",
+          borderColor: "#7fa3b8",
+          borderLeftColor: eta.level === "late" ? "#b91c1c" : ETAPAS_PEDIDOS[status].cor,
         },
       }}
     >
-      <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={0.5}>
+      <Box display="flex" justifyContent="space-between" alignItems="flex-start" gap={1.25} mb={0.75}>
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 900, color: "#0f172a" }} noWrap>
-            {pedido.nome}
-          </Typography>
-          <Typography variant="caption" sx={{ color: "#6b7280", fontWeight: 600 }} noWrap>
-            {pedido.cliente}
-          </Typography>
-          <Typography variant="caption" sx={{ color: "#94a3b8", fontWeight: 700, display: "block" }} noWrap>
+          <ButtonBase
+            aria-label={`Abrir detalhes de ${pedido.nome || "pedido"} de ${nomeCliente}`}
+            onClick={(event) => { event.stopPropagation(); handleOpen(); }}
+            sx={{ display: "block", maxWidth: "100%", textAlign: "left", borderRadius: 0.5,
+              "&.Mui-focusVisible": { outline: "2px solid #087246", outlineOffset: 2 } }}
+          >
+            <Typography component="span" display="block" noWrap title={nomeCliente} sx={{ fontWeight: 800, color: "#102a43" }}>
+              {nomeCliente}
+            </Typography>
+          </ButtonBase>
+          {pedido.nome && pedido.nome !== nomeCliente && (
+            <Typography variant="caption" display="block" sx={{ color: "#506579", fontWeight: 700 }} noWrap>
+              {pedido.nome}
+            </Typography>
+          )}
+          <Typography variant="caption" sx={{ color: "#506579", display: "block", mt: 0.25 }} noWrap>
             {getFormaPagamentoLabel(pedido)}{getVendedorNome(pedido) ? ` • ${getVendedorNome(pedido)}` : ""}
           </Typography>
           {pedidoIfood && (
@@ -728,22 +735,22 @@ const PedidoCard = ({
         <Box
           textAlign="right"
           sx={{
-            pl: 1,
+            flexShrink: 0,
             display: "flex",
             flexDirection: "column",
             alignItems: "flex-end",
             gap: 0.6,
           }}
         >
-          <Typography variant="subtitle2" sx={{ fontWeight: 800, color: "#111827" }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 800, color: "#102a43", lineHeight: 1.25, whiteSpace: "nowrap" }}>
             {formatBRL(pedido.total || 0)}
           </Typography>
 
           <Chip
             size="small"
             icon={<AccessTimeIcon sx={{ fontSize: 14 }} />}
-            label={etaUi.label}
-            onClick={(e) => e.stopPropagation()}
+            label={eta.level === "late" ? `Atrasado · ${etaUi.label}` : etaUi.label}
+            title="Tempo decorrido do pedido"
             sx={{
               height: 20,
               fontSize: "0.7rem",
@@ -755,25 +762,15 @@ const PedidoCard = ({
             }}
           />
 
-          <Chip
-            size="small"
-            label={statusLabelMap[pedido.status] || pedido.status}
-            onClick={(e) => e.stopPropagation()}
-            sx={{
-              height: 20,
-              fontSize: "0.7rem",
-              borderRadius: 999,
-              bgcolor: `${statusColorMap[pedido.status] || "#6b7280"}15`,
-              color: statusColorMap[pedido.status] || "#374151",
-              fontWeight: 700,
-            }}
-          />
+        </Box>
+      </Box>
 
-          {status === "em_entrega" && (
+      {status === "em_entrega" && (
+        <Box sx={{ mb: 0.7, display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
             <Chip
               size="small"
               icon={entregaAceita ? <CheckCircleIcon sx={{ fontSize: 14 }} /> : undefined}
-              label={entregaAceita ? `Aceito${pedido?.ofertaEntrega?.segundosResposta != null ? ` em ${pedido.ofertaEntrega.segundosResposta}s` : ""}` : aguardandoEntregador ? `Aguardando aceite${ofertaSegundosRestantes != null ? ` - ${ofertaSegundosRestantes}s` : ""}` : "Sem motorista"}
+              label={entregaIntegrada ? "Entrega pelo iFood" : entregaAceita ? "Motorista confirmou" : aguardandoEntregador ? `Aguardando aceite${ofertaSegundosRestantes != null ? ` · ${ofertaSegundosRestantes}s` : ""}` : "Sem motorista"}
               onClick={(e) => e.stopPropagation()}
               sx={{
                 height: 20,
@@ -784,9 +781,9 @@ const PedidoCard = ({
                 fontWeight: 900,
               }}
             />
-          )}
+          {entregadorNome && <Typography variant="caption" sx={{ color: "#506579" }}>{entregadorNome}</Typography>}
         </Box>
-      </Box>
+      )}
 
       {pedido.enderecoCliente && (
         <Typography
@@ -799,21 +796,15 @@ const PedidoCard = ({
         </Typography>
       )}
 
-      {status === "em_entrega" && entregadorNome && (
-        <Typography variant="caption" sx={{ color: entregaAceita ? "#15803d" : "#9a3412", display: "block", mb: 0.6, fontWeight: 900 }} noWrap>
-          Motorista: {entregadorNome}
-        </Typography>
-      )}
-
       {(pedido.itens || []).length > 0 && (
-        <Box sx={{ mt: 0.6, display: "flex", flexDirection: "column", gap: 0.35 }}>
+        <Box sx={{ mt: 0.75, px: 1, py: 0.85, bgcolor: "#f3f6f9", borderRadius: 1.5, display: "flex", flexDirection: "column", gap: 0.35 }}>
           {pedido.itens.slice(0, 4).map((i, idx) => {
             const lineTotal = getItemTotal(i);
             return (
               <Box key={idx} sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
                 <Typography
                   variant="caption"
-                  sx={{ color: "#6b7280", fontWeight: 700 }}
+                  sx={{ color: "#334e68", fontWeight: 650, minWidth: 0 }}
                   noWrap
                   title={i.nome}
                 >
@@ -821,7 +812,7 @@ const PedidoCard = ({
                 </Typography>
                 <Typography
                   variant="caption"
-                  sx={{ color: "#111827", fontWeight: 800, whiteSpace: "nowrap" }}
+                  sx={{ color: "#334e68", fontWeight: 700, whiteSpace: "nowrap" }}
                 >
                   {formatBRL(lineTotal)}
                 </Typography>
@@ -830,104 +821,89 @@ const PedidoCard = ({
           })}
 
           {pedido.itens.length > 4 && (
-            <Typography variant="caption" sx={{ color: "#9ca3af", fontWeight: 700 }}>
-              + {pedido.itens.length - 4} item(ns)…
-            </Typography>
+            <Button size="small" onClick={(event) => { event.stopPropagation(); handleOpen(); }}
+              sx={{ alignSelf: "flex-start", p: 0, textTransform: "none", color: "#174e8c" }}>
+              Ver todos os {pedido.itens.length} itens
+            </Button>
           )}
         </Box>
       )}
 
-      <Box mt={1.1} display="flex" justifyContent="space-between" alignItems="center">
-        <Box display="flex" gap={1} sx={{ flexWrap: "wrap" }}>
+      <Box mt={1.25} display="flex" gap={0.75} alignItems="center" flexWrap="wrap"
+        sx={{ "& .MuiButton-root": { minHeight: 32, textTransform: "none", fontWeight: 700 } }}>
+        <Box display="flex" gap={0.5} sx={{ flexWrap: "wrap", alignItems: "center" }}>
           {onImprimir && (
-            <Chip
-              size="small"
-              label="Imprimir"
-              onClick={(e) => {
-                e.stopPropagation();
+            <Tooltip title="Imprimir pedido">
+              <IconButton size="small" aria-label="Imprimir pedido" onClick={(event) => {
+                event.stopPropagation();
                 onImprimir(pedido);
-              }}
-              sx={{
-                borderRadius: 999,
-                fontSize: "0.7rem",
-                bgcolor: "rgba(15,23,42,0.04)",
-                fontWeight: 700,
-              }}
-            />
+              }}>
+                <PrintIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           )}
 
           {status === "em_producao" && onImprimirCozinha && (
-            <Chip
-              size="small"
-              label="Cozinha"
-              onClick={(e) => {
-                e.stopPropagation();
+            <Tooltip title="Imprimir para a cozinha">
+              <IconButton size="small" aria-label="Imprimir para a cozinha" onClick={(event) => {
+                event.stopPropagation();
                 onImprimirCozinha(pedido);
-              }}
-              sx={{
-                borderRadius: 999,
-                fontSize: "0.7rem",
-                bgcolor: "#fff7ed",
-                color: "#9a3412",
-                fontWeight: 800,
-              }}
-            />
+              }}>
+                <RestaurantOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           )}
 
-          {onAvancar && (
-            <Chip
-              size="small"
-              label={labelAvancar}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (status === "em_producao" && pedidoIfood && (ifoodDeliveryProvider === "IFOOD" || String(pedido?.externalOrderType || "").toUpperCase() !== "DELIVERY")) {
-                  if (!ifoodReady) onAvancar(pedido);
-                } else if (status === "em_producao" && !isPedidoVitrine(pedido) && onEscolherAvanco) {
-                  onEscolherAvanco(pedido);
-                } else {
-                  onAvancar(pedido);
-                }
-              }}
-              sx={{
-                borderRadius: 999,
-                fontSize: "0.7rem",
-                bgcolor: "#eff6ff",
-                color: "#1d4ed8",
-                fontWeight: 800,
-              }}
-            />
+          {status === "em_entrega" && onContextMenuPedido && !entregaIntegrada && (
+            <Tooltip title="Escolher motorista">
+              <IconButton size="small" aria-label="Escolher motorista" onClick={(event) => {
+                event.stopPropagation();
+                onContextMenuPedido(event, pedido);
+              }}>
+                <AssignmentIndIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           )}
 
           {status === "pago" && onCancelar && (
-            <Chip
-              size="small"
-              label="Nao aceitar"
-              onClick={(e) => {
-                e.stopPropagation();
-                onCancelar(pedido);
-              }}
-              sx={{
-                borderRadius: 999,
-                fontSize: "0.7rem",
-                bgcolor: "#fef2f2",
-                color: "#b91c1c",
-                fontWeight: 900,
-              }}
-            />
+            <Button size="small" color="error" onClick={(event) => {
+              event.stopPropagation();
+              onCancelar(pedido);
+            }}>
+              Recusar
+            </Button>
           )}
         </Box>
 
-        {finalizarEntrega && status === "em_entrega" && !(pedidoIfood && ifoodDeliveryProvider === "IFOOD") && (
-          <Chip
+        {onAvancar && status !== "em_entrega" && (
+          <Button
             size="small"
-            label="Finalizar"
-            color="success"
-            onClick={(e) => {
-              e.stopPropagation();
-              finalizarEntrega(pedido);
+            variant="contained"
+            disableElevation
+            disabled={status === "em_producao" && prontoIfood && ifoodReady}
+            endIcon={<ArrowForwardRoundedIcon />}
+            sx={{ ml: "auto", bgcolor: ETAPAS_PEDIDOS[status].cor }}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (status === "em_producao" && !prontoIfood && !podeEnviarEntrega && onEscolherAvanco) {
+                onEscolherAvanco(pedido);
+              } else {
+                onAvancar(pedido);
+              }
             }}
-            sx={{ borderRadius: 999, fontSize: "0.7rem", fontWeight: 800 }}
-          />
+          >
+            {labelAvancar}
+          </Button>
+        )}
+        {finalizarEntrega && status === "em_entrega" && !entregaIntegrada && (
+          <Button size="small" variant="contained" color="success" disableElevation
+            endIcon={<CheckCircleIcon />} sx={{ ml: "auto" }}
+            onClick={(event) => {
+              event.stopPropagation();
+              finalizarEntrega(pedido);
+            }}>
+            Finalizar entrega
+          </Button>
         )}
       </Box>
     </Paper>
@@ -935,13 +911,11 @@ const PedidoCard = ({
 };
 
 const ColunaPedidos = ({
-  title,
   status,
   pedidos,
   onDrop,
   onAvancar,
   finalizarEntrega,
-  color,
   disableDrop,
   loading,
   onImprimir,
@@ -952,6 +926,7 @@ const ColunaPedidos = ({
   onCancelar,
   tempoMedioEntregaMin,
   nowMs,
+  somenteAtrasados,
 }) => {
   const [{ isOver, canDrop }, dropRef] = useDrop(
     () => ({
@@ -966,39 +941,43 @@ const ColunaPedidos = ({
   );
 
   const highlight = isOver && canDrop;
+  const { titulo, icone: Icone, cor, fundo, vazio } = ETAPAS_PEDIDOS[status];
 
   return (
     <Paper
       ref={dropRef}
-      elevation={highlight ? 8 : 3}
+      component="section"
+      aria-labelledby={`fila-${status}`}
+      elevation={0}
       sx={{
-        flex: 1,
         borderRadius: 3,
         overflow: "hidden",
         display: "flex",
         flexDirection: "column",
-        transition: "all 0.15s ease",
-        border: highlight
-          ? "1px solid rgba(59,130,246,0.8)"
-          : "1px solid rgba(148,163,184,0.35)",
-        backgroundColor: "#f9fafb",
+        border: "1px solid #d8e3eb",
+        borderTop: `4px solid ${cor}`,
+        outline: highlight ? `2px solid ${cor}` : undefined,
+        backgroundColor: highlight ? fundo : "#edf2f6",
         minWidth: 0,
       }}
     >
       <Box
         sx={{
-          px: 2,
-          py: 1.15,
-          background: `linear-gradient(135deg, ${color}, #ffffff)`,
-          borderBottom: "1px solid rgba(148,163,184,0.35)",
+          px: 1.5,
+          py: 1.2,
+          bgcolor: fundo,
+          borderBottom: "1px solid #dbe5eb",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
         }}
       >
-        <Typography variant="subtitle2" sx={{ fontWeight: 900, color: "#0f172a" }}>
-          {title}
-        </Typography>
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ color: cor }}>
+          <Icone fontSize="small" aria-hidden="true" />
+          <Typography id={`fila-${status}`} component="h2" variant="subtitle1" fontWeight={800}>
+            {titulo}
+          </Typography>
+        </Stack>
 
         <Chip
           size="small"
@@ -1006,7 +985,8 @@ const ColunaPedidos = ({
           sx={{
             borderRadius: 999,
             fontSize: "0.7rem",
-            bgcolor: "rgba(15,23,42,0.05)",
+            bgcolor: "#fff",
+            color: cor,
             fontWeight: 800,
           }}
         />
@@ -1014,12 +994,15 @@ const ColunaPedidos = ({
 
       <Box
         sx={{
-          flex: 1,
-          p: 1.35,
-          overflowY: "auto",
-          maxHeight: "calc(100vh - 320px)",
-          "&::-webkit-scrollbar": { width: 6 },
-          "&::-webkit-scrollbar-thumb": { background: "rgba(148,163,184,0.7)", borderRadius: 999 },
+          p: 1.15,
+          display: "flex",
+          flexDirection: "column",
+          gap: 1,
+          minHeight: { xs: 0, lg: 240 },
+          overflowY: { xs: "visible", lg: "auto" },
+          maxHeight: { xs: "none", lg: "clamp(340px, calc(100dvh - 340px), 920px)" },
+          "&::-webkit-scrollbar": { width: 9 },
+          "&::-webkit-scrollbar-thumb": { background: "#9aafbe", borderRadius: 999, border: "2px solid #edf2f6" },
         }}
       >
         {loading && (
@@ -1029,9 +1012,13 @@ const ColunaPedidos = ({
         )}
 
         {!loading && pedidos.length === 0 && (
-          <Typography variant="caption" sx={{ color: "#9ca3af", fontStyle: "italic" }}>
-            Nenhum pedido aqui ainda.
-          </Typography>
+          <Stack alignItems="center" spacing={1} sx={{
+            px: 1.5, py: 3.5, textAlign: "center", color: "#506579",
+            border: "1px dashed #bdcdd8", borderRadius: 2,
+          }}>
+            <Icone aria-hidden="true" sx={{ color: cor }} />
+            <Typography variant="body2">{somenteAtrasados ? "Nenhum pedido atrasado nesta etapa" : vazio}</Typography>
+          </Stack>
         )}
 
         {!loading &&
@@ -1653,7 +1640,7 @@ export default function Home() {
   const { pedidos, setPedidos } = usePedidos();
 
   const [stats, setStats] = useState([
-    { title: "Pedidos Hoje", value: 0, accent: "#ff3b8a" },
+    { title: "Pedidos Hoje", value: 0, accent: "#087246" },
     { title: "Motoqueiros Online", value: 0, accent: "#6366f1" },
     { title: "Concluídos Hoje", value: 0, accent: "#22c55e" },
     { title: "Total de Ontem", value: 0, accent: "#f97316" },
@@ -1678,6 +1665,7 @@ export default function Home() {
   const [caixaAberto, setCaixaAberto] = useState(false);
   const [caixaAtual, setCaixaAtual] = useState(null);
   const [logoUrl, setLogoUrl] = useState("");
+  const logoLocal = useCatalogImage(restauranteId, logoUrl);
   const [restauranteDados, setRestauranteDados] = useState({});
 
   const [autoImprimir, setAutoImprimir] = useState(() => localStorage.getItem("autoImprimir") === "true");
@@ -1685,6 +1673,7 @@ export default function Home() {
   const [pedidoDetalhe, setPedidoDetalhe] = useState(null);
 
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [somenteAtrasados, setSomenteAtrasados] = useState(false);
   const [tempoMedioEntregaMin, setTempoMedioEntregaMin] = useState(45);
   const [maxPedidosPorEntregador, setMaxPedidosPorEntregador] = useState(3);
   const [entregadores, setEntregadores] = useState([]);
@@ -1912,6 +1901,12 @@ export default function Home() {
   const pedidosRecebidos = useMemo(() => pedidos.filter((p) => normalizarStatusOperacao(p) === "pago"), [pedidos]);
   const pedidosProducao = useMemo(() => pedidos.filter((p) => normalizarStatusOperacao(p) === "em_producao"), [pedidos]);
   const pedidosEntrega = useMemo(() => pedidos.filter((p) => normalizarStatusOperacao(p) === "em_entrega"), [pedidos]);
+  const idsAtrasados = useMemo(() => new Set(
+    [...pedidosRecebidos, ...pedidosProducao, ...pedidosEntrega]
+      .filter((pedido) => getPedidoEtaInfo(pedido, tempoMedioEntregaMin, nowTick).level === "late")
+      .map((pedido) => pedido.id)
+  ), [pedidosRecebidos, pedidosProducao, pedidosEntrega, tempoMedioEntregaMin, nowTick]);
+  const filtrarFila = (lista) => somenteAtrasados ? lista.filter((pedido) => idsAtrasados.has(pedido.id)) : lista;
   const onlineEntregadorIds = useMemo(
     () => new Set(entregadoresOnline.map((e) => String(e.id || e._id || e.entregadorId || ""))),
     [entregadoresOnline]
@@ -1955,15 +1950,27 @@ export default function Home() {
         );
 
         const pedidoAtualizado = data?.pedido;
+        let pedidoAtualizadoFormatado = pedidoAntes ? { ...pedidoAntes, status: novoStatus } : null;
         if (pedidoAtualizado) {
           const formatado = formatPedidoServidor(pedidoAtualizado);
+          pedidoAtualizadoFormatado = formatado;
           setPedidos((prev) => {
-            const existe = prev.some((p) => p.id === pedidoAtualizado._id);
+            const atualizadoId = formatado.id;
+            const existe = prev.some((p) => p.id === atualizadoId);
             if (pedidoAtualizado.status === "entregue")
-              return prev.filter((p) => p.id !== pedidoAtualizado._id);
-            if (existe) return sortPedidosNewest(prev.map((p) => (p.id === pedidoAtualizado._id ? formatado : p)));
+              return prev.filter((p) => p.id !== atualizadoId);
+            if (existe) return sortPedidosNewest(prev.map((p) => (p.id === atualizadoId ? formatado : p)));
             return sortPedidosNewest([formatado, ...prev]);
           });
+        }
+
+        if (novoStatus === "entregue" || pedidoAtualizado?.status === "entregue") {
+          setPedidoDetalheOpen(false);
+          setPedidoDetalhe(null);
+        } else if (pedidoAtualizadoFormatado) {
+          setPedidoDetalhe((prev) =>
+            prev && String(prev.id) === String(id) ? pedidoAtualizadoFormatado : prev
+          );
         }
 
         if (novoStatus === "entregue" || pedidoAtualizado?.status === "entregue") {
@@ -1988,7 +1995,7 @@ export default function Home() {
             severity: "success",
           });
         }
-        return true;
+        return pedidoAtualizadoFormatado || true;
       } catch (err) {
         console.error("Erro ao atualizar status:", err?.response?.status, err?.response?.data || err.message);
         if (pedidoAntes) {
@@ -2080,7 +2087,7 @@ export default function Home() {
       },
       { title: "Faturamento Caixa", value: formatBRL(faturamentoHoje), subtitle: "Caixa atual", accent: "#16a34a", icon: <PaidIcon fontSize="small" /> },
       { title: "Pedidos do Caixa", value: pedidosHoje, subtitle: "Caixa atual", accent: "#7c3aed", icon: <ReceiptLongIcon fontSize="small" /> },
-      { title: "Recebidos", value: recebidos, subtitle: "Aguardando", accent: "#ff3b8a" },
+      { title: "Recebidos", value: recebidos, subtitle: "Aguardando", accent: "#087246" },
       { title: "Produção", value: producao, subtitle: "Em preparo", accent: "#2563eb" },
       { title: "Entrega", value: entrega, subtitle: "Em rota", accent: "#f97316" },
     ]);
@@ -2108,23 +2115,20 @@ export default function Home() {
     setTimeout(() => setPedidoAvanco(null), 150);
   }, []);
 
-  const confirmarSaidaPedido = useCallback((destino) => {
+  const confirmarSaidaPedido = useCallback(async (destino) => {
     const pedido = pedidoAvanco;
     setAvancoDialogOpen(false);
     setPedidoAvanco(null);
-    setPedidoDetalheOpen(false);
-    setTimeout(() => setPedidoDetalhe(null), 150);
 
     if (pedido?.id && (destino === "em_entrega" || destino === "entregue")) {
-      moverPedido(pedido.id, destino);
+      await moverPedido(pedido.id, destino);
     }
   }, [pedidoAvanco, moverPedido]);
 
   const avancarPedido = useCallback(
     async (pedido, destinoManual = null) => {
       if (pedido.status === "pago") {
-        const ok = await moverPedido(pedido.id, "em_producao");
-        if (ok) fecharDetalhesPedido();
+        await moverPedido(pedido.id, "em_producao");
         return;
       }
 
@@ -2150,14 +2154,12 @@ export default function Home() {
           }
         }
         if (destinoManual === "em_entrega" || destinoManual === "entregue") {
-          const ok = await moverPedido(pedido.id, destinoManual);
-          if (ok) fecharDetalhesPedido();
+          await moverPedido(pedido.id, destinoManual);
           return;
         }
 
         if (isPedidoVitrine(pedido)) {
-          const ok = await moverPedido(pedido.id, "em_entrega");
-          if (ok) fecharDetalhesPedido();
+          await moverPedido(pedido.id, "em_entrega");
           return;
         }
 
@@ -2244,9 +2246,9 @@ export default function Home() {
   }, [setPedidos]);
 
   const finalizarEntrega = useCallback(
-    (pedido) => {
-      moverPedido(pedido.id, "entregue");
-      setPedidos((prev) => prev.filter((p) => p.id !== pedido.id));
+    async (pedido) => {
+      const ok = await moverPedido(pedido.id, "entregue");
+      if (ok) setPedidos((prev) => prev.filter((p) => p.id !== pedido.id));
     },
     [moverPedido, setPedidos]
   );
@@ -2261,7 +2263,9 @@ export default function Home() {
       return;
     }
     setAssignMenu({
-      anchorPosition: { top: event.clientY, left: event.clientX },
+      anchorPosition: event.detail === 0 && event.type === "click"
+        ? { top: event.currentTarget.getBoundingClientRect().bottom, left: event.currentTarget.getBoundingClientRect().left }
+        : { top: event.clientY, left: event.clientX },
       pedido,
     });
   }, [canDeliveryManagement]);
@@ -2330,6 +2334,8 @@ export default function Home() {
 
       setRestauranteId(session.restauranteId);
       setNomeRestaurante(session.nome);
+      const logoSalva = readOrderSnapshot(session.restauranteId, "logo");
+      setLogoUrl(logoSalva ? logoSalva.items[0] || "" : resolveLogoUrl({}, session.logoUrl || session.logoSlug));
 
       try {
         const token = localStorage.getItem("_token");
@@ -2343,6 +2349,7 @@ export default function Home() {
 
         const url = resolveLogoUrl(me?.data, session.logoUrl || session.logoSlug || "");
         setLogoUrl(url);
+        saveOrderSnapshot(session.restauranteId, "logo", [url]);
 
         const t = Number(restauranteMe?.tempoMedioEntregaMin);
         setTempoMedioEntregaMin(Number.isFinite(t) ? Math.max(1, Math.round(t)) : 45);
@@ -2478,6 +2485,16 @@ export default function Home() {
         }
         const existe = prev.some((p) => p.id === id);
         return sortPedidosNewest(existe ? prev.map((p) => (p.id === id ? formatado : p)) : [formatado, ...prev]);
+      });
+
+      setPedidoDetalhe((prev) => {
+        if (!prev || String(prev.id) !== String(id)) return prev;
+        const statusNormalizadoSocket = normalizarStatusOperacao(pedidoPayload);
+        if (["entregue", "cancelado"].includes(statusNormalizadoSocket)) {
+          setPedidoDetalheOpen(false);
+          return null;
+        }
+        return formatado;
       });
 
       if (tocar) {
@@ -2675,7 +2692,13 @@ export default function Home() {
   useEffect(() => {
     if (!botQrOpen || !botConectado) return;
     setBotQr("");
-    setBotQrMessage("WhatsApp conectado com sucesso. O bot já pode atender seus clientes.");
+    setBotQrMessage("");
+    setBotQrOpen(false);
+    setSnackbar({
+      open: true,
+      message: "WhatsApp conectado com sucesso. O bot já pode atender seus clientes.",
+      severity: "success",
+    });
   }, [botQrOpen, botConectado]);
 
   const handleToggleAutoImprimir = useCallback(() => {
@@ -2715,8 +2738,8 @@ export default function Home() {
         px: 2,
         backgroundColor: "#050816",
         backgroundImage: `
-          radial-gradient(circle at top left, rgba(255,59,138,0.35), transparent 60%),
-          radial-gradient(circle at bottom right, rgba(255,155,45,0.30), transparent 60%)
+          radial-gradient(circle at top left, rgba(8,114,70,0.35), transparent 60%),
+          radial-gradient(circle at bottom right, rgba(7,50,89,0.30), transparent 60%)
         `,
         display: "flex",
         justifyContent: "center",
@@ -2743,13 +2766,13 @@ export default function Home() {
             color: "#fff",
           }}
         >
-          <CircularProgress size={44} sx={{ color: "#ff9b2d" }} />
+          <CircularProgress size={44} sx={{ color: "#073259" }} />
           <Typography sx={{ fontWeight: 950, fontSize: 18 }}>Saindo do painel...</Typography>
           <Typography sx={{ opacity: .82, fontSize: 13 }}>Limpando a sessão e voltando para o login.</Typography>
         </Box>
       </Fade>
 
-      <Box sx={{ width: "100%", maxWidth: 1220, display: "flex", flexDirection: "column", gap: 1.45, minWidth: 0 }}>
+      <Box sx={{ width: "100%", maxWidth: 1600, display: "flex", flexDirection: "column", gap: 1.45, minWidth: 0 }}>
         {/* HEADER */}
         <Paper
           elevation={10}
@@ -2772,7 +2795,7 @@ export default function Home() {
             <Box sx={{ minWidth: 0, display: "flex", alignItems: "center", gap: 1.4 }}>
               <Tooltip title="Abrir configurações">
                 <Avatar
-                  src={logoUrl || ""}
+                  src={logoLocal || ""}
                   alt={nomeRestaurante || "Restaurante"}
                   onClick={() => navigate("/configuracoes")}
                   sx={{
@@ -2784,7 +2807,7 @@ export default function Home() {
                     bgcolor: "#fff",
                     flexShrink: 0,
                   }}
-                  imgProps={{ onError: () => setLogoUrl(""), style: { objectFit: "cover" } }}
+                  imgProps={{ style: { objectFit: "cover" } }}
                 >
                   {(nomeRestaurante || "R").slice(0, 1).toUpperCase()}
                 </Avatar>
@@ -2938,6 +2961,8 @@ export default function Home() {
               <Tooltip title="Sair">
                 <IconButton disabled={logoutLoading} onClick={async () => {
                     setLogoutLoading(true);
+                    clearLicenseCache();
+                    clearDesktopStoreSession();
                     try {
                       await window.electron?.limparSessao?.();
                     } catch (err) {
@@ -3013,17 +3038,30 @@ export default function Home() {
           </Box>
         )}
 
-        {/* CONTEÚDO */}
-        {/* CONTEÚDO */}
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1.25 }}>
+          <Typography component="h2" variant="h6" fontWeight={800} color="white">Fila de pedidos</Typography>
+          <Stack direction="row" spacing={0.75} aria-label="Filtrar fila de pedidos">
+            <Button size="small" variant={somenteAtrasados ? "outlined" : "contained"}
+              aria-pressed={!somenteAtrasados} onClick={() => setSomenteAtrasados(false)}
+              sx={{ textTransform: "none", color: "#fff", borderColor: "#7898ab", fontWeight: 700 }}>
+              Todos
+            </Button>
+            <Button size="small" variant={somenteAtrasados ? "contained" : "outlined"}
+              color={idsAtrasados.size ? "error" : "primary"}
+              aria-pressed={somenteAtrasados} onClick={() => setSomenteAtrasados(true)}
+              sx={{ textTransform: "none", color: "#fff", borderColor: "#7898ab", fontWeight: 700 }}>
+              Atrasados ({idsAtrasados.size})
+            </Button>
+          </Stack>
+        </Box>
         <DndProvider backend={HTML5Backend}>
-          <Box display="flex" gap={1.8} minWidth={0}>
+          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5, minWidth: 0 }}>
             <ColunaPedidos
-              title="📥 Recebidos"
               status="pago"
-              pedidos={pedidosRecebidos}
+              pedidos={filtrarFila(pedidosRecebidos)}
+              somenteAtrasados={somenteAtrasados}
               onDrop={moverPedido}
               onAvancar={avancarPedido}
-              color="#fef3c7"
               disableDrop
               loading={false}
               onImprimir={handleImprimir}
@@ -3036,12 +3074,11 @@ export default function Home() {
             />
 
             <ColunaPedidos
-              title="⏱ Produção"
               status="em_producao"
-              pedidos={pedidosProducao}
+              pedidos={filtrarFila(pedidosProducao)}
+              somenteAtrasados={somenteAtrasados}
               onDrop={moverPedido}
               onAvancar={avancarPedido}
-              color="#dbeafe"
               disableDrop={false}
               loading={false}
               onImprimir={handleImprimir}
@@ -3053,13 +3090,12 @@ export default function Home() {
             />
 
             <ColunaPedidos
-              title="🚚 Entrega"
               status="em_entrega"
-              pedidos={pedidosEntrega}
+              pedidos={filtrarFila(pedidosEntrega)}
+              somenteAtrasados={somenteAtrasados}
               onDrop={moverPedido}
               onAvancar={avancarPedido}
               finalizarEntrega={finalizarEntrega}
-              color="#dcfce7"
               disableDrop
               loading={false}
               onImprimir={handleImprimir}

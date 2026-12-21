@@ -25,14 +25,14 @@ export const PLAN_ORDER = {
 };
 
 export const PLAN_FEATURES = {
-  hub: { label: "App Movyo Hub", minPlan: "starter-mobile" },
+  hub: { label: "App MV Sistemas Hub", minPlan: "starter-mobile" },
   tables: { label: "Mesas e comandas", minPlan: "starter-mobile" },
   counter: { label: "Pedidos no balcao", minPlan: "starter-mobile" },
   cashRegister: { label: "Frente de caixa", minPlan: "starter-mobile" },
   basicSalesView: { label: "Visao basica das vendas", minPlan: "starter-mobile" },
   digitalMenu: { label: "Cardapio digital personalizado", minPlan: "essencial" },
   delivery: { label: "Delivery, balcao e mesas", minPlan: "essencial" },
-  desktop: { label: "Movyo Desktop", minPlan: "essencial" },
+  desktop: { label: "MV Sistemas Desktop", minPlan: "essencial" },
   onlinePayments: { label: "PIX e cartao no cardapio", minPlan: "essencial" },
   autoPrint: { label: "Impressao automatica", minPlan: "essencial" },
   salesReports: { label: "Relatorios de vendas", minPlan: "essencial" },
@@ -90,7 +90,9 @@ export function getStoredPlanoInfo() {
 
 export function getStoredRestaurantePlano() {
   try {
-    return JSON.parse(localStorage.getItem("movyoRestaurantePlano") || "null") || {};
+    const stored = JSON.parse(localStorage.getItem("movyoRestaurantePlano") || "null");
+    if (stored?.restauranteId && stored.restauranteId !== localStorage.getItem("_id")) return {};
+    return stored || {};
   } catch {
     return {};
   }
@@ -99,6 +101,11 @@ export function getStoredRestaurantePlano() {
 export function saveStoredPlan(restaurante = {}) {
   const planoInfo = restaurante?.planoInfo || null;
   const payload = {
+    restauranteId: String(restaurante?.id || restaurante?._id || localStorage.getItem("_id") || ""),
+    nome: restaurante?.nome || "",
+    segmento: restaurante?.segmento || "restaurante",
+    perfil: restaurante?.perfil,
+    operadorId: restaurante?.operadorId,
     plano: restaurante?.plano || planoInfo?.codigo || "free",
     statusAssinatura: restaurante?.statusAssinatura || "",
     dataFimPlano: restaurante?.dataFimPlano || null,

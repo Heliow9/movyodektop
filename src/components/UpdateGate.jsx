@@ -85,7 +85,7 @@ export default function UpdateGate({ children }) {
       }}
     >
       <Text style={{ fontSize: 24, fontWeight: "700", color: "#fff" }}>
-        Movyo
+        MV Sistemas
       </Text>
 
       <Text style={{ marginTop: 10, fontSize: 14, color: "rgba(255,255,255,0.7)" }}>

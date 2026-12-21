@@ -10,8 +10,8 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  --movyo-pink: #ff3b8a;
-  --movyo-orange: #ff9b2d;
+  --movyo-pink: #087246;
+  --movyo-orange: #073259;
   --movyo-blue: #083358;
   --movyo-bg: #f4f7fb;
   --movyo-card: rgba(255,255,255,.92);
@@ -28,8 +28,8 @@ body {
   min-height: 0;
   display: block;
   background:
-    radial-gradient(circle at top left, rgba(255,59,138,.10), transparent 32rem),
-    radial-gradient(circle at top right, rgba(255,155,45,.12), transparent 30rem),
+    radial-gradient(circle at top left, rgba(8,114,70,.10), transparent 32rem),
+    radial-gradient(circle at top right, rgba(7,50,89,.12), transparent 30rem),
     linear-gradient(180deg, #fff8fc 0%, #f4f7fb 38%, #eef3f8 100%);
   overflow: hidden;
 }
@@ -37,10 +37,10 @@ body {
 #root { height: 100vh; }
 a { color: inherit; text-decoration: none; }
 button, input, textarea, select, [role="dialog"] { -webkit-app-region: no-drag; }
-::selection { background: rgba(255,59,138,.2); color: #0f172a; }
+::selection { background: rgba(8,114,70,.2); color: #0f172a; }
 
 :where(button, a, input, textarea, select, [tabindex]):focus-visible {
-  outline: 3px solid rgba(255,59,138,.38) !important;
+  outline: 3px solid rgba(8,114,70,.38) !important;
   outline-offset: 2px !important;
 }
 
@@ -62,7 +62,7 @@ button, input, textarea, select, [role="dialog"] { -webkit-app-region: no-drag; 
   letter-spacing: .01em !important;
 }
 .MuiButton-contained {
-  box-shadow: 0 12px 30px rgba(255,59,138,.18) !important;
+  box-shadow: 0 12px 30px rgba(8,114,70,.18) !important;
 }
 .MuiButton-containedPrimary {
   background: linear-gradient(135deg, var(--movyo-pink) 0%, var(--movyo-orange) 100%) !important;
@@ -73,11 +73,11 @@ button, input, textarea, select, [role="dialog"] { -webkit-app-region: no-drag; 
   background: rgba(255,255,255,.84);
 }
 .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline {
-  border-color: rgba(255,59,138,.35) !important;
+  border-color: rgba(8,114,70,.35) !important;
 }
 .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
   border-color: var(--movyo-pink) !important;
-  box-shadow: 0 0 0 4px rgba(255,59,138,.10);
+  box-shadow: 0 0 0 4px rgba(8,114,70,.10);
 }
 .MuiChip-root {
   border-radius: 999px !important;
@@ -119,8 +119,8 @@ button, input, textarea, select, [role="dialog"] { -webkit-app-region: no-drag; 
   height: 100vh;
   width: 100%;
   background:
-    radial-gradient(circle at 22% 0%, rgba(255,59,138,.11), transparent 26rem),
-    radial-gradient(circle at 88% 4%, rgba(255,155,45,.13), transparent 28rem),
+    radial-gradient(circle at 22% 0%, rgba(8,114,70,.11), transparent 26rem),
+    radial-gradient(circle at 88% 4%, rgba(7,50,89,.13), transparent 28rem),
     #f4f7fb;
 }
 .movyo-main {
@@ -149,7 +149,7 @@ button, input, textarea, select, [role="dialog"] { -webkit-app-region: no-drag; 
   border: 3px solid transparent;
   background-clip: content-box;
 }
-.movyo-main::-webkit-scrollbar-thumb:hover { background: rgba(255,59,138,.38); background-clip: content-box; }
+.movyo-main::-webkit-scrollbar-thumb:hover { background: rgba(8,114,70,.38); background-clip: content-box; }
 
 /* Títulos de página ganham mais respiro sem exigir alteração em cada tela */
 .movyo-main h1,

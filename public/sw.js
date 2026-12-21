@@ -40,7 +40,7 @@ self.addEventListener("push", (event) => {
     payload = { body: event.data?.text?.() || "Você tem uma nova atualização na Movyo." };
   }
 
-  const title = payload.title || "Movyo Hub";
+  const title = payload.title || "MV Sistemas Hub";
   const options = {
     body: payload.body || "Nova movimentação recebida.",
     icon: payload.icon || "/logo192.png",

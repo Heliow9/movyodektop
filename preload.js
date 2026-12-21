@@ -1,12 +1,25 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+contextBridge.exposeInMainWorld("movyoInstall", ipcRenderer.sendSync("installation:config"));
+
 contextBridge.exposeInMainWorld("electron", {
+  listarPortasBalanca: () => ipcRenderer.invoke("varejo:scale-ports"),
+  lerPesoBalanca: (settings) => ipcRenderer.invoke("varejo:scale-weight", settings),
+  descobrirServidoresMovyo: () => ipcRenderer.invoke("installation:discover"),
+  verificarServidorMovyo: () => ipcRenderer.invoke("installation:recover-terminal"),
+  trocarServidorMovyo: (origin, automatic) => ipcRenderer.invoke("installation:change-terminal", origin, automatic),
+  manterBancoMovyo: (action) => ipcRenderer.invoke("installation:database-maintenance", action),
+  configurarServidorLocal: (business) => ipcRenderer.invoke("installation:enable-local-server", business),
+  reiniciarAposConfigurarServidor: () => ipcRenderer.invoke("installation:restart-after-local-setup"),
+  baixarImagemCatalogo: (source) => ipcRenderer.invoke("catalog:cloud-image", source),
   /* =======================
    * Sessão
    * ======================= */
   obterSessao: () => ipcRenderer.invoke("login:get"),
   salvarSessao: (data) => ipcRenderer.invoke("login:save", data),
   limparSessao: () => ipcRenderer.invoke("login:clear"),
+  iniciarLicencaLocal: (data) => ipcRenderer.invoke("installation:license-enroll", data),
+  validarLicencaLocal: (id) => ipcRenderer.invoke("installation:license-validate", id),
 
   /* =======================
    * Notificações
@@ -24,9 +37,9 @@ contextBridge.exposeInMainWorld("electron", {
   /* =======================
    * Impressão
    * ======================= */
-  printContent: async (html) => {
+  printContent: async (html, deviceName) => {
     try {
-      return await ipcRenderer.invoke("print-component", html);
+      return await ipcRenderer.invoke("print-component", html, deviceName);
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
     }

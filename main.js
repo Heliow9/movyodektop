@@ -2,15 +2,31 @@
 const {
   app,
   BrowserWindow,
+  dialog,
+  safeStorage,
   ipcMain,
   Notification,
   nativeImage,
   shell,
   session,
   Menu,
+  net,
+  screen,
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const packageName = require("./package.json").name;
+const labBuild = ["mv-varejo-homologacao", "mv-restaurante-homologacao"].includes(packageName);
+if (process.platform === "win32" && !app.commandLine.hasSwitch("user-data-dir")) {
+  const profile = path.join(app.getPath("appData"), labBuild ? packageName : "movyo-desktop");
+  fs.mkdirSync(profile, { recursive: true });
+  app.setPath("userData", profile);
+}
+const { readInstallationConfig } = require("./installationConfig.cjs");
+const { readInstallationDiagnostics } = require("./installationDiagnostics.cjs");
+const { discoverReplacement, requestServer } = require("./terminalRecovery.cjs");
+const { createCloudLicense } = require("./cloudLicense.cjs");
+const retailScale = require("./retailScale.cjs");
 const os = require("os");
 const { execFile } = require("child_process");
 const Store = require("electron-store").default;
@@ -42,6 +58,99 @@ let updaterState = {
   checkedAt: null,
 };
 let updateCheckMode = "auto";
+let installationConfig = { role: "cloud", apiOrigin: "" };
+let originalTerminalOrigin;
+let terminalCheck;
+const fetchTerminal = (origin) => requestServer(origin, (url, options) => net.fetch(url, options));
+const terminalSender = (event) => installationConfig.role === "terminal" &&
+  event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame;
+let readingScale = false;
+const scaleFolder = () => app.isPackaged ? process.resourcesPath : __dirname;
+function checkScaleSender(event) {
+  if (process.platform !== "win32" || event.sender !== mainWindow?.webContents ||
+      event.senderFrame !== event.sender.mainFrame) throw new Error("Balança disponível no MV Sistemas Desktop para Windows.");
+}
+ipcMain.handle("varejo:scale-ports", (event) => {
+  checkScaleSender(event);
+  return retailScale.listPorts(scaleFolder());
+});
+ipcMain.handle("varejo:scale-weight", async (event, settings) => {
+  checkScaleSender(event);
+  if (readingScale) throw new Error("Já existe uma leitura em andamento.");
+  readingScale = true;
+  try { return { grams: await retailScale.readWeight(scaleFolder(), settings) }; }
+  catch (error) { return { error: error.message }; }
+  finally { readingScale = false; }
+});
+function discoverMovyoServers() {
+  const folder = app.isPackaged ? process.resourcesPath : __dirname;
+  return require(path.join(folder, "lanSetup", "discovery.cjs")).discoverServers();
+}
+ipcMain.on("installation:config", (event) => {
+  event.returnValue = canEnableLocalServer() ? { ...installationConfig, canEnableLocalServer: true } : installationConfig;
+});
+ipcMain.handle("installation:discover", async (event) => {
+  return terminalSender(event) ? discoverMovyoServers() : [];
+});
+ipcMain.handle("installation:recover-terminal", async (event) => {
+  if (!terminalSender(event)) return { status: "offline" };
+  if (!terminalCheck) {
+    const current = installationConfig;
+    const record = store.get("terminalServer");
+    const fingerprint = record?.apiOrigin === current.apiOrigin && record.originalOrigin === originalTerminalOrigin
+      ? record.fingerprint : null;
+    terminalCheck = discoverReplacement({
+      origin: current.apiOrigin, fingerprint, probe: fetchTerminal, discover: discoverMovyoServers,
+    }).then((result) => {
+      if (installationConfig !== current) return { status: "online" };
+      if (result.status === "online" && result.fingerprint && !fingerprint) {
+        store.set("terminalServer", { originalOrigin: originalTerminalOrigin, apiOrigin: current.apiOrigin, fingerprint: result.fingerprint });
+      }
+      return { status: result.status, origin: result.origin };
+    }).finally(() => { terminalCheck = null; });
+  }
+  return terminalCheck;
+});
+ipcMain.handle("installation:change-terminal", async (event, origin, automatic = false) => {
+  if (!terminalSender(event)) {
+    throw new Error("A troca de servidor é exclusiva do modo Terminal.");
+  }
+  const config = readInstallationConfig(JSON.stringify({ ...installationConfig, role: "terminal", apiOrigin: origin }));
+  const record = store.get("terminalServer");
+  let fingerprint;
+  try {
+    fingerprint = await fetchTerminal(config.apiOrigin);
+  } catch {
+    throw new Error("O servidor MV Sistemas não respondeu por HTTPS. Confira o endereço e o certificado.");
+  }
+  if (installationConfig.business === "varejo" && record?.fingerprint && record.fingerprint !== fingerprint) {
+    throw new Error("O endereço não corresponde ao servidor de varejo vinculado a este terminal.");
+  }
+  if (automatic && (!fingerprint || record?.fingerprint !== fingerprint ||
+      record.originalOrigin !== originalTerminalOrigin || store.get("terminalServer")?.apiOrigin !== record.apiOrigin)) {
+    throw new Error("O endereço encontrado não pertence ao servidor vinculado.");
+  }
+  store.set("terminalServer", { originalOrigin: originalTerminalOrigin, apiOrigin: config.apiOrigin, fingerprint });
+  installationConfig = { ...config, localOverride: true };
+  return config.apiOrigin;
+});
+const CLOUD_SESSION_KEY = "lanCloudLicenseSession";
+const cloudLicense = createCloudLicense({
+  fetch: globalThis.fetch,
+  get(id) {
+    const record = store.get(CLOUD_SESSION_KEY);
+    if (record?.id !== id || !safeStorage.isEncryptionAvailable()) return null;
+    return JSON.parse(safeStorage.decryptString(Buffer.from(record.encrypted, "base64")));
+  },
+  set(id, tokens) {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("Armazenamento seguro indisponível.");
+    store.set(CLOUD_SESSION_KEY, { id, encrypted: safeStorage.encryptString(JSON.stringify(tokens)).toString("base64") });
+  },
+});
+ipcMain.handle("installation:license-enroll", (_event, { id, email, senha }) =>
+  installationConfig.role === "cloud" ? null : cloudLicense.enroll(id, email, senha));
+ipcMain.handle("installation:license-validate", (_event, id) =>
+  installationConfig.role === "cloud" ? null : cloudLicense.validate(id));
 
 function publishUpdaterState(patch = {}) {
   updaterState = { ...updaterState, ...patch, currentVersion: app.getVersion() };
@@ -90,7 +199,7 @@ function reportUpdaterError(error, { manual = updateCheckMode === "manual" } = {
 }
 
 async function checkForUpdatesSafely({ manual = false } = {}) {
-  if (!app.isPackaged) {
+  if (!app.isPackaged || labBuild || installationConfig.business === "varejo") {
     return publishUpdaterState({ status: "development", error: null, notifyUser: Boolean(manual) });
   }
 
@@ -142,7 +251,7 @@ function showPedidoNotification(payload = {}) {
 
   const cliente = String(payload?.cliente || "Cliente").trim() || "Cliente";
   const notification = new Notification({
-    title: `Movyo - Versão ${app.getVersion()}`,
+    title: `MV Sistemas - Versão ${app.getVersion()}`,
     body: `Novo pedido recebido!
 Pedido de ${cliente} chegou.`,
     icon: getNotificationIcon(),
@@ -192,8 +301,11 @@ if (!gotSingleInstanceLock) {
 }
 
 // ✅ Nome do app (pode mudar)
-app.setName("Movyo Food");
-if (process.platform === "win32") app.setAppUserModelId("com.movyo.desktop");
+app.setName("MV Sistemas");
+if (process.platform === "win32") {
+  const labId = packageName === "mv-varejo-homologacao" ? "com.movyo.varejo.homologacao" : "com.movyo.restaurante.homologacao";
+  app.setAppUserModelId(labBuild ? labId : "com.movyo.desktop");
+}
 
 // ✅ Partition do OAuth (Mercado Pago)
 const OAUTH_PARTITION = "persist:mp-oauth";
@@ -227,7 +339,7 @@ async function createWindow() {
       minimizable: true,
 
       // ✅ Nome/título no topo
-      title: "Movyo Food",
+      title: "MV Sistemas",
 
       // ✅ some com a barra de menu
       autoHideMenuBar: true,
@@ -374,16 +486,27 @@ function openOAuthWindow(oauthUrl) {
   }
 
   const iconPath = path.join(__dirname, "assets", "icon.png");
+  const parentBounds = mainWindow.getBounds();
+  const display = screen.getDisplayMatching(parentBounds);
+  const workArea = display?.workArea || { width: 1280, height: 720 };
+
+  // O login seguro do Mercado Pago usa um layout largo para exibir instruções e QR lado a lado.
+  // Mantemos a janela dentro da área útil do Windows (incluindo escala e barra de tarefas),
+  // mas aproveitamos quase toda a largura disponível para que o QR não seja recortado.
+  const width = Math.min(1180, Math.max(480, workArea.width - 48));
+  const height = Math.min(860, Math.max(520, workArea.height - 48));
 
   oauthWindow = new BrowserWindow({
-    width: 760,
-    height: 760,
+    width,
+    height,
+    minWidth: Math.min(720, width),
+    minHeight: Math.min(620, height),
     parent: mainWindow,
     modal: true,
     show: true,
-    resizable: false,
+    resizable: true,
     minimizable: false,
-    maximizable: false,
+    maximizable: true,
     title: "Conectar Mercado Pago",
     autoHideMenuBar: true,
     icon: iconPath,
@@ -398,6 +521,12 @@ function openOAuthWindow(oauthUrl) {
 
   // ✅ remove menus também no modal
   oauthWindow.setMenuBarVisibility(false);
+  oauthWindow.center();
+
+  // Em telas estreitas, reduz somente o conteúdo web. Assim a página completa continua
+  // visível sem diminuir a janela para além da área útil do monitor.
+  const zoomFactor = width < 1000 ? 0.78 : width < 1120 ? 0.88 : 1;
+  oauthWindow.webContents.setZoomFactor(zoomFactor);
 
   // ✅ links que tentam abrir nova janela vão pro navegador externo
   oauthWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -565,7 +694,7 @@ autoUpdater.on("update-available", (info) => {
   log.info("🔄 Atualização disponível. Baixando...");
   if (mainWindow) mainWindow.webContents.send("atualizacao:disponivel");
   new Notification({
-    title: "Movyo Food - Atualização disponível",
+    title: "MV Sistemas - Atualização disponível",
     body: "Nova versão sendo baixada em segundo plano.",
     icon: getNotificationIcon(),
   }).show();
@@ -576,7 +705,7 @@ autoUpdater.on("update-downloaded", (info) => {
   log.info("✅ Atualização baixada. Pronta para instalar.");
   if (mainWindow) mainWindow.webContents.send("atualizacao:pronta");
   new Notification({
-    title: "Movyo Food - Atualização pronta",
+    title: "MV Sistemas - Atualização pronta",
     body: "Reinicie o app para aplicar a nova versão.",
     icon: getNotificationIcon(),
   }).show();
@@ -587,8 +716,18 @@ ipcMain.handle("atualizacao:verificar", async () =>
   checkForUpdatesSafely({ manual: true })
 );
 ipcMain.handle('diagnostico:get', async () => {
-  let printers=[]; try{ printers=mainWindow && !mainWindow.isDestroyed()?await mainWindow.webContents.getPrintersAsync():[]; }catch{}
-  return {app:{name:app.getName(),version:app.getVersion(),packaged:app.isPackaged,userData:app.getPath('userData')},system:{platform:process.platform,arch:process.arch,node:process.version,electron:process.versions.electron,hostname:os.hostname()},updater:updaterState,printers:(printers||[]).map(p=>({name:p.name,isDefault:!!p.isDefault,status:p.status})),logs:{main:path.join(app.getPath('userData'),'main.log'),early:earlyLogPath}};
+  const [installation, printers] = await Promise.all([
+    readInstallationDiagnostics(installationConfig, (url, options) => net.fetch(url, options)),
+    mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.getPrintersAsync().catch(() => []) : [],
+  ]);
+  return {
+    installation,
+    app: { name: app.getName(), version: app.getVersion(), packaged: app.isPackaged, userData: app.getPath("userData") },
+    system: { platform: process.platform, arch: process.arch, node: process.version, electron: process.versions.electron, hostname: os.hostname() },
+    updater: updaterState,
+    printers: (printers || []).map(({ name, isDefault, status }) => ({ name, isDefault: Boolean(isDefault), status })),
+    logs: { main: path.join(app.getPath("userData"), "main.log"), early: earlyLogPath },
+  };
 });
 ipcMain.handle('diagnostico:abrirLogs', async () => { await shell.openPath(app.getPath('userData')); return {ok:true}; });
 
@@ -609,6 +748,122 @@ function runProcess(file, args = [], options = {}) {
     });
   });
 }
+
+let localSetupPending = false;
+let localSetupInstalled = false;
+
+function canEnableLocalServer() {
+  return process.platform === "win32" && app.isPackaged && !labBuild &&
+    installationConfig.role === "cloud" &&
+    fs.existsSync(path.join(process.resourcesPath, "lanServer", "api", "index.js")) &&
+    fs.existsSync(path.join(process.resourcesPath, "lanSetup", "install-role.ps1"));
+}
+
+function isDesktopMainFrame(event) {
+  return event.sender === mainWindow?.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+}
+
+ipcMain.handle("installation:enable-local-server", async (event, business) => {
+  if (!isDesktopMainFrame(event) || !canEnableLocalServer() || localSetupPending || localSetupInstalled ||
+      !["restaurante", "varejo"].includes(business)) {
+    throw new Error("A configuração do servidor local está indisponível neste computador.");
+  }
+  localSetupPending = true;
+  try {
+    const script = path.join(process.resourcesPath, "lanSetup", "install-role.ps1");
+    const literal = (value) => "'" + value.replace(/'/g, "''") + "'";
+    const args = "$ErrorActionPreference='Stop'; try { & " + literal(script) +
+      " -Resources " + literal(process.resourcesPath) + " -EnableLocal -Business " + literal(business) +
+      "; exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
+    const command = Buffer.from(args, "utf16le").toString("base64");
+    const result = await runProcess("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-Command",
+      "$ErrorActionPreference='Stop'; " +
+      "$job=Start-Process -FilePath powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -PassThru " +
+      "-ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','" + command + "'); " +
+      "Write-Output $job.ExitCode",
+    ], { timeout: 0 });
+    if (!result.ok) throw new Error("A autorização do Windows foi cancelada ou não pôde ser iniciada.");
+    if (result.output !== "0") throw new Error("A instalação não foi concluída. Este computador ainda precisa ser verificado no Diagnóstico.");
+
+    const configPath = path.join(process.env.ProgramData, "MovyoFood", "movyo-installation.json");
+    const resultConfig = readInstallationConfig(fs.readFileSync(configPath, "utf8").replace(/^\uFEFF/, ""));
+    if (resultConfig.role !== "server" || (resultConfig.business || "restaurante") !== business) {
+      throw new Error("O Windows não confirmou o modo Servidor.");
+    }
+    localSetupInstalled = true;
+    return { ok: true };
+  } finally {
+    localSetupPending = false;
+  }
+});
+
+ipcMain.handle("installation:restart-after-local-setup", (event) => {
+  if (!isDesktopMainFrame(event) || !localSetupInstalled) return false;
+  store.delete("session");
+  store.delete(CLOUD_SESSION_KEY);
+  cloudLicense.invalidate();
+  app.relaunch();
+  app.quit();
+  return true;
+});
+
+let databaseMaintenancePending = false;
+ipcMain.handle("installation:database-maintenance", async (event, action) => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== mainWindow.webContents.mainFrame ||
+      installationConfig.role !== "server" || !app.isPackaged ||
+      !["backup", "restore"].includes(action) || databaseMaintenancePending) {
+    throw new Error("Manutenção do banco indisponível.");
+  }
+  databaseMaintenancePending = true;
+  try {
+    const filters = [{ name: "Backup Movyo", extensions: ["movyobkp"] }];
+    let filename;
+    if (action === "backup") {
+      const date = new Date().toISOString().slice(0, 10);
+      const choice = await dialog.showSaveDialog(mainWindow, {
+        title: "Salvar backup do banco local", defaultPath: "Movyo-" + date + ".movyobkp", filters,
+      });
+      if (choice.canceled || !choice.filePath) return { cancelled: true };
+      filename = choice.filePath;
+      if (!filename.toLowerCase().endsWith(".movyobkp")) filename += ".movyobkp";
+    } else {
+      const choice = await dialog.showOpenDialog(mainWindow, {
+        title: "Selecionar backup do banco local", filters, properties: ["openFile"],
+      });
+      if (choice.canceled || !choice.filePaths[0]) return { cancelled: true };
+      const confirmation = await dialog.showMessageBox(mainWindow, {
+        type: "warning", title: "Restaurar banco local", message: "Substituir os dados atuais do servidor?",
+        detail: "Os terminais ficarão temporariamente sem acesso ao servidor. A cópia deve ter sido criada por esta instalação.",
+        buttons: ["Cancelar", "Restaurar banco"], defaultId: 0, cancelId: 0,
+      });
+      if (confirmation.response !== 1) return { cancelled: true };
+      filename = choice.filePaths[0];
+    }
+    const script = path.join(process.resourcesPath, "lanSetup", "maintain-database.ps1");
+    const literal = (value) => "'" + value.replace(/'/g, "''") + "'";
+    const args = "& " + literal(script) + " -Action " + literal(action) + " -BackupPath " + literal(filename) +
+      "; exit $LASTEXITCODE";
+    const command = Buffer.from(args, "utf16le").toString("base64");
+    const result = await runProcess("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-Command",
+      "$ErrorActionPreference='Stop'; " +
+      "$job=Start-Process -FilePath powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -PassThru " +
+      "-ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','" + command + "'); " +
+      "Write-Output $job.ExitCode",
+    ], { timeout: 0 });
+    if (!result.ok) throw new Error("Não foi possível iniciar a manutenção com privilégios de administrador.");
+    switch (result.output) {
+      case "0": return { ok: true };
+      case "10": throw new Error("Esta loja usa sincronização. A restauração exige conciliar a cópia com a nuvem.");
+      case "11": throw new Error("A cópia está danificada ou pertence a outra instalação.");
+      case "12": throw new Error("Já existe um arquivo com esse nome. Escolha outro nome para o backup.");
+      default: throw new Error("A manutenção do banco falhou. Confira os serviços e o log de manutenção do servidor.");
+    }
+  } finally {
+    databaseMaintenancePending = false;
+  }
+});
 
 ipcMain.handle("printer-service:restart", async () => {
   const bundledNssm = path.join(printerInstallDir(), "nssm.exe");
@@ -652,8 +907,53 @@ ipcMain.on("atualizacao:reiniciar", () => {
 
 ipcMain.on('app:version', (event) => { event.returnValue = app.getVersion(); });
 ipcMain.handle("login:save", async (_, data) => store.set("session", data));
+ipcMain.handle("catalog:cloud-image", async (event, source) => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return null;
+  if (typeof source !== "string") return null;
+
+  const limit = 8 * 1024 * 1024;
+  try {
+    const url = new URL(source);
+    if (
+      url.origin !== "https://api.movyo.delivery" ||
+      url.username ||
+      url.password ||
+      !url.pathname.startsWith("/uploads/")
+    ) return null;
+
+    const response = await net.fetch(url.href, {
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+    });
+    const type = response.headers.get("content-type");
+    if (
+      !response.ok ||
+      !type?.startsWith("image/") ||
+      !response.body ||
+      Number(response.headers.get("content-length")) > limit
+    ) {
+      await response.body?.cancel();
+      return null;
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > limit) return null;
+      chunks.push(chunk);
+    }
+    return size ? { type, bytes: Buffer.concat(chunks, size) } : null;
+  } catch {
+    return null;
+  }
+});
 ipcMain.handle("login:get", async () => store.get("session"));
-ipcMain.handle("login:clear", async () => store.delete("session"));
+ipcMain.handle("login:clear", async () => {
+  cloudLicense.invalidate();
+  store.delete(CLOUD_SESSION_KEY);
+  store.delete("session");
+});
 
 /* =========================
    Notificações / Menu / Print
@@ -675,14 +975,25 @@ ipcMain.on("abrir-menu-custom", () => {
   log.info("⚙️ Menu custom acionado!");
 });
 
-ipcMain.handle("print-component", async (_event, htmlContent) => {
-  const tempDir = os.tmpdir();
-  const filePath = path.join(tempDir, `print-${Date.now()}.html`);
+ipcMain.handle("print-component", async (event, htmlContent, deviceName) => {
+  let tempDir;
+  let filePath;
+  let printWindow;
 
   try {
+    let printOptions = {};
+    if (deviceName) {
+      const printers = await event.sender.getPrintersAsync();
+      if (!printers.some((printer) => printer.name === deviceName)) {
+        return { ok: false, error: "A impressora selecionada não está disponível no Windows." };
+      }
+      printOptions = { silent: true, deviceName };
+    }
+    tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "mv-print-"));
+    filePath = path.join(tempDir, "documento.html");
     await fs.promises.writeFile(filePath, htmlContent);
 
-    const printWindow = new BrowserWindow({
+    printWindow = new BrowserWindow({
       width: 800,
       height: 600,
       show: false,
@@ -694,20 +1005,19 @@ ipcMain.handle("print-component", async (_event, htmlContent) => {
     await printWindow.loadFile(filePath);
 
     const result = await new Promise((resolve) => {
-      printWindow.webContents.print({}, (success, errorType) => {
+      printWindow.webContents.print(printOptions, (success, errorType) => {
         resolve({ success, errorType: errorType || null });
       });
     });
 
-    printWindow.close();
-
-    try { await fs.promises.unlink(filePath); } catch { }
-
     if (!result.success) return { ok: false, error: result.errorType || "print_failed" };
     return { ok: true };
   } catch (err) {
-    try { await fs.promises.unlink(filePath); } catch { }
     return { ok: false, error: err?.message || String(err) };
+  } finally {
+    if (printWindow && !printWindow.isDestroyed()) printWindow.close();
+    if (filePath) await fs.promises.unlink(filePath).catch(() => {});
+    if (tempDir) await fs.promises.rmdir(tempDir).catch(() => {});
   }
 });
 
@@ -743,6 +1053,33 @@ if (gotSingleInstanceLock) {
     // ✅ remove menu do app inteiro
     Menu.setApplicationMenu(null);
 
+    if (app.isPackaged) {
+      try {
+        const configPath = !labBuild && process.platform === "win32" && process.env.ProgramData
+          ? path.join(process.env.ProgramData, "MovyoFood", "movyo-installation.json") : null;
+        const source = labBuild ? ((packageName === "mv-varejo-homologacao" && process.env.MV_VAREJO_LAB_CONFIG) || path.join(process.resourcesPath, "movyo-installation.json"))
+          : configPath && fs.existsSync(configPath) ? configPath : path.join(process.resourcesPath, "movyo-installation.json");
+        installationConfig = readInstallationConfig(fs.readFileSync(source, "utf8").replace(/^\uFEFF/, ""));
+        if (installationConfig.role === "terminal") {
+          originalTerminalOrigin = installationConfig.apiOrigin;
+          const saved = store.get("terminalServer");
+          if (saved?.originalOrigin === originalTerminalOrigin) {
+            try {
+              installationConfig = {
+                ...readInstallationConfig(JSON.stringify({ ...installationConfig, role: "terminal", apiOrigin: saved.apiOrigin })),
+                localOverride: saved.apiOrigin !== originalTerminalOrigin,
+              };
+            } catch { store.delete("terminalServer"); }
+          }
+        }
+      } catch (error) {
+        if (error.code !== "ENOENT") {
+          dialog.showErrorBox("Configuração do Movyo", `Confira movyo-installation.json. ${error.message}`);
+          app.quit();
+          return;
+        }
+      }
+    }
     createWindow();
   });
 }

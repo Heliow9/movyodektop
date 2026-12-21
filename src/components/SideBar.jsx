@@ -21,11 +21,12 @@ import SettingsIcon from "@mui/icons-material/Settings";
 import TableRestaurantIcon from "@mui/icons-material/TableRestaurant";
 import GroupIcon from "@mui/icons-material/Group";
 import Inventory2Icon from "@mui/icons-material/Inventory2";
-import PointOfSaleIcon from "@mui/icons-material/PointOfSale";
-import RocketLaunchIcon from "@mui/icons-material/RocketLaunch";
+import AccountBalanceWalletRoundedIcon from "@mui/icons-material/AccountBalanceWalletRounded";
+import Marca from "../assets/brand-mark.png";
 import LocalShippingIcon from "@mui/icons-material/LocalShipping";
 import MonitorHeartIcon from "@mui/icons-material/MonitorHeart";
 import FactCheckRoundedIcon from "@mui/icons-material/FactCheckRounded";
+import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import { usePedidos } from "../contexts/PedidosContext";
 import { getStoredRestaurantePlano, hasPlanFeature } from "../utils/planRules";
 
@@ -59,7 +60,8 @@ const Sidebar = () => {
     { label: "Pedidos", icon: <ShoppingCartIcon />, path: "/pedidos" },
     { label: "Produtos", icon: <StoreIcon />, path: "/produtos" },
     { label: "Estoque", icon: <Inventory2Icon />, path: "/estoque", feature: "inventory" },
-    { label: "Caixa", icon: <PointOfSaleIcon />, path: "/caixa" },
+    { label: "Financeiro", icon: <AccountBalanceWalletRoundedIcon />, path: "/financeiro/visao-geral" },
+    { label: "Fiscal", icon: <ReceiptLongOutlinedIcon />, path: "/fiscal" },
     { label: "Mesas", icon: <TableRestaurantIcon />, path: "/mesas" },
     { label: "Garçons", icon: <GroupIcon />, path: "/garcons" },
     { label: "Motoristas", icon: <LocalShippingIcon />, path: "/motoristas", feature: "driversApp" },
@@ -81,12 +83,12 @@ const Sidebar = () => {
           borderRight: 0,
           color: "white",
           background:
-            "radial-gradient(circle at 20% 0%, rgba(255,255,255,.28), transparent 18rem), linear-gradient(180deg, #ff3b8a 0%, #ff7a45 52%, #ff9b2d 100%)",
+            "radial-gradient(circle at 20% 0%, rgba(255,255,255,.28), transparent 18rem), linear-gradient(180deg, #087246 0%, #145257 52%, #073259 100%)",
           display: "flex",
           flexDirection: "column",
           p: 2,
           overflow: "hidden",
-          boxShadow: "20px 0 60px rgba(255,59,138,.18)",
+          boxShadow: "20px 0 60px rgba(8,114,70,.18)",
           "&::after": {
             content: '""',
             position: "absolute",
@@ -113,7 +115,7 @@ const Sidebar = () => {
               backdropFilter: "blur(12px)",
             }}
           >
-            <RocketLaunchIcon />
+            <Box component="img" src={Marca} alt="" sx={{ width: 32, height: 32, display: "block" }} />
           </Box>
 
           <Box sx={{ minWidth: 0 }}>
@@ -126,7 +128,7 @@ const Sidebar = () => {
                 textShadow: "0 3px 16px rgba(0,0,0,.16)",
               }}
             >
-              Movyo Food
+              MV Sistemas
             </Typography>
             <Typography sx={{ fontSize: 12, opacity: 0.82, mt: 0.45, fontWeight: 700 }}>
               Painel do Restaurante
@@ -164,6 +166,7 @@ const Sidebar = () => {
         {menu.map(({ label, icon, path, badge }) => {
           const active =
             pathname === path ||
+            (path.startsWith("/financeiro") && pathname.startsWith("/financeiro")) ||
             (path === "/dashboard" && (pathname === "/" || pathname === "/operacao"));
 
           return (
@@ -209,7 +212,7 @@ const Sidebar = () => {
                     sx={{
                       "& .MuiBadge-badge": {
                         backgroundColor: "#fff",
-                        color: "#ff3b8a",
+                        color: "#087246",
                         fontWeight: 950,
                         boxShadow: "0 6px 14px rgba(0,0,0,.16)",
                       },
@@ -246,7 +249,7 @@ const Sidebar = () => {
           backdropFilter: "blur(10px)",
         }}
       >
-        <Typography sx={{ fontSize: 12, opacity: 0.78, fontWeight: 700 }}>Movyo © {new Date().getFullYear()}</Typography>
+        <Typography sx={{ fontSize: 12, opacity: 0.78, fontWeight: 700 }}>MV Sistemas © {new Date().getFullYear()}</Typography>
         <Typography sx={{ fontSize: 11, opacity: 0.64, mt: 0.3 }}>Gestão inteligente para delivery</Typography>
       </Box>
     </Drawer>

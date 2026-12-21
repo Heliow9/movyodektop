@@ -381,7 +381,7 @@ const PedidosCliente = () => {
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "#f5f5f7", pb: 4 }}>
       <Helmet>
-        <title>{restaurante?.nome ? `${restaurante.nome} - Meus pedidos` : "Meus pedidos - Movyo"}</title>
+        <title>{restaurante?.nome ? `${restaurante.nome} - Meus pedidos` : "Meus pedidos - MV Sistemas"}</title>
       </Helmet>
 
       <AppBar position="sticky" elevation={0} sx={{ background: "linear-gradient(90deg, #ff4b8b 0%, #ff7a3d 48%, #ffb347 100%)" }}>
@@ -390,7 +390,7 @@ const PedidosCliente = () => {
           <Avatar src={restaurante?.logoUrl || restaurante?.logoSlug || undefined} sx={{ bgcolor: "rgba(255,255,255,.22)", color: "#fff" }}><Storefront /></Avatar>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="h6" fontWeight={1000} noWrap>Meus pedidos</Typography>
-            <Typography variant="caption" sx={{ color: "rgba(255,255,255,.84)" }} noWrap>{restaurante?.nome || "Movyo Vitrine"}</Typography>
+            <Typography variant="caption" sx={{ color: "rgba(255,255,255,.84)" }} noWrap>{restaurante?.nome || "MV Sistemas"}</Typography>
           </Box>
         </Toolbar>
       </AppBar>

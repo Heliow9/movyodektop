@@ -171,7 +171,7 @@ export default function InsumosTab({
                           sx={{
                             fontWeight: 900,
                             borderRadius: 99,
-                            bgcolor: abaixoMin ? "rgba(255,59,138,0.12)" : "rgba(0,0,0,0.06)",
+                            bgcolor: abaixoMin ? "rgba(8,114,70,0.12)" : "rgba(0,0,0,0.06)",
                             color: abaixoMin ? "#c2185b" : "rgba(0,0,0,0.75)",
                           }}
                         />
@@ -286,7 +286,7 @@ export default function InsumosTab({
                       bgcolor: "rgba(0,0,0,0.06)",
                       "& .MuiLinearProgress-bar": {
                         borderRadius: 99,
-                        background: abaixoMin ? "#ff3b8a" : "#2e7d32",
+                        background: abaixoMin ? "#087246" : "#2e7d32",
                       },
                     }}
                   />

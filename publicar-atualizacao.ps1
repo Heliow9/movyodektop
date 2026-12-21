@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
 $OutputEncoding = [System.Text.UTF8Encoding]::new()
 
-Write-Host "Movyo Desktop - publicação segura de atualização" -ForegroundColor Cyan
+Write-Host "MV Sistemas Desktop - publicação segura de atualização" -ForegroundColor Cyan
 
 $package = Get-Content -Raw -Path ".\package.json" | ConvertFrom-Json
 $version = [string]$package.version
@@ -58,6 +58,14 @@ try {
         throw "O token não possui permissão de escrita no repositório."
     }
 
+    $releaseApi = "https://api.github.com/repos/$repoOwner/$repoName/releases"
+    $tag = "v$version"
+    $existing = Invoke-RestMethod -Uri "${releaseApi}?per_page=100" -Headers $headers -Method Get |
+        Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
+    if ($existing.draft -or $existing.prerelease) {
+        $state = if ($existing.draft) { "rascunho" } else { "pré-lançamento" }
+        throw "A versão $tag já existe como $state. Confira a publicação existente antes de gerar outra. $($existing.html_url)"
+    }
     Write-Host "Token validado. Gerando e publicando a versão $version..." -ForegroundColor Green
     npm run dist:publish
 
@@ -84,8 +92,8 @@ try {
     $assetNames = @($release.assets | ForEach-Object { $_.name })
     $requiredAssets = @(
         "latest.yml",
-        "Movyo-Food-Setup-$version.exe",
-        "Movyo-Food-Setup-$version.exe.blockmap"
+        "MV-Sistemas-Setup-$version.exe",
+        "MV-Sistemas-Setup-$version.exe.blockmap"
     )
 
     $missing = @($requiredAssets | Where-Object { $_ -notin $assetNames })

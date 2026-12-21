@@ -415,17 +415,17 @@ const PedidosEmAndamento = () => {
                     mb: 1.2,
                     mx: 0.6,
                     border: `1px solid ${isActive
-                        ? "rgba(255,59,138,0.75)"
+                        ? "rgba(8,114,70,0.75)"
                         : "rgba(0,0,0,0.08)"
                       }`,
                     boxShadow: isActive
-                      ? "0 8px 22px rgba(255,59,138,0.25)"
+                      ? "0 8px 22px rgba(8,114,70,0.25)"
                       : "0 4px 12px rgba(0,0,0,0.06)",
                     transition:
                       "transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease",
                     "&:hover": {
-                      boxShadow: "0 8px 22px rgba(255,59,138,0.35)",
-                      borderColor: "rgba(255,59,138,0.9)",
+                      boxShadow: "0 8px 22px rgba(8,114,70,0.35)",
+                      borderColor: "rgba(8,114,70,0.9)",
                       transform: "translateY(-2px)",
                     },
                     cursor: "pointer",
@@ -437,8 +437,8 @@ const PedidosEmAndamento = () => {
                       },
                       "50%": {
                         transform: "translateY(-3px) scale(1.02)",
-                        boxShadow: "0 10px 26px rgba(255,59,138,0.45)",
-                        borderColor: "rgba(255,59,138,0.9)",
+                        boxShadow: "0 10px 26px rgba(8,114,70,0.45)",
+                        borderColor: "rgba(8,114,70,0.9)",
                       },
                       "100%": {
                         transform: "translateY(-2px) scale(1)",

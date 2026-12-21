@@ -751,7 +751,7 @@ const Publico = () => {
   return (
     <Box sx={{ pb: 10, backgroundColor: "#f5f5f7", minHeight: "100vh" }}>
       <Helmet>
-        {restaurante ? <title>{restaurante.nome} - Faça seu pedido</title> : <title>Movyo Delivery</title>}
+        {restaurante ? <title>{restaurante.nome} - Faça seu pedido</title> : <title>MV Sistemas</title>}
       </Helmet>
 
       {/* APPBAR */}
@@ -782,7 +782,7 @@ const Publico = () => {
                 noWrap
                 sx={{ color: "#fff", overflow: "hidden", textOverflow: "ellipsis" }}
               >
-                {restaurante?.nome || "Movyo"}
+                {restaurante?.nome || "MV Sistemas"}
               </Typography>
 
               {!headerCompacto && restaurante?.enderecoBairro && (

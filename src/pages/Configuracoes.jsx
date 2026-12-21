@@ -28,6 +28,8 @@ import axios from "axios";
 import { io } from "socket.io-client";
 import { useLocation } from "react-router-dom";
 import { resolveAssetUrl, resolveLogoUrl } from "../utils/resolveAssetUrl";
+import CatalogImage from "../components/CatalogImage";
+import { readOrderSnapshot, saveOrderSnapshot } from "../utils/offlineOrderCache.mjs";
 import { enviarParaImpressao } from "../utils/enviarImpressao";
 import PrintSettingsExperience from "../components/PrintSettingsExperience";
 import {
@@ -174,6 +176,7 @@ const Configuracoes = () => {
   const defaultMensagens = {
     saudacoes: [],
     respostaSaudacao: "",
+    mensagemLojaFechada: "",
     statusPedidoAceito: "",
     statusSaiuParaEntrega: "",
     statusEntregue: "",
@@ -276,7 +279,9 @@ const Configuracoes = () => {
 
   // ===== Logo upload =====
   const [logoFile, setLogoFile] = useState(null);
-  const [logoPreview, setLogoPreview] = useState("");
+  const [logoPreview, setLogoPreview] = useState(
+    () => readOrderSnapshot(localStorage.getItem("_id"), "logo")?.items[0] || ""
+  );
   const [uploadingLogo, setUploadingLogo] = useState(false);
 
   // ===== Segurança / troca de senha =====
@@ -677,7 +682,7 @@ const normalizeRestauranteConfig = (data = {}, prev = {}) => {
       setIfoodAuthorizationCode("");
       setIfoodMerchantId(data?.merchantId || ifoodMerchantId);
       await refreshStatusIfood();
-      toast("success", "iFood conectado ao MOVYO com sucesso.");
+      toast("success", "iFood conectado ao MV Sistemas com sucesso.");
     } catch (error) {
       console.error(error);
       toast("error", error?.response?.data?.message || "NÃ£o consegui confirmar o vÃ­nculo iFood.");
@@ -953,10 +958,10 @@ async function fetchConfig() {
       setForm((prev) => normalizeRestauranteConfig(response.data, prev));
       setPrintOperation(readPrintOperationSettings(response.data.configuracaoImpressao));
 
-      if (response.data?.logoUrl) {
-        setLogoPreview(`${normalizeApiUrl(response.data.logoUrl)}?v=${Date.now()}`);
-        setLogoFile(null);
-      }
+      const logo = resolveLogoUrl(response.data);
+      setLogoPreview(logo);
+      saveOrderSnapshot(getRestauranteId(), "logo", [logo]);
+      setLogoFile(null);
     }
 
     // Não bloquear a tela de configurações esperando Mercado Pago/externos.
@@ -1150,7 +1155,9 @@ const handleChange = (e) => {
       }
 
       if (logoPreview?.startsWith("blob:")) URL.revokeObjectURL(logoPreview);
-      setLogoPreview(`${normalizeApiUrl(data.logoUrl)}?v=${Date.now()}`);
+      const logo = normalizeApiUrl(data.logoUrl);
+      setLogoPreview(logo);
+      saveOrderSnapshot(getRestauranteId(), "logo", [logo]);
       setLogoFile(null);
 
       toast("success", "Logo enviada e salva com sucesso ✅");
@@ -1243,10 +1250,10 @@ const handleChange = (e) => {
       setSenhaAtual("");
       setNovaSenha("");
       setConfirmarNovaSenha("");
-      toast("success", "Senha do restaurante atualizada com sucesso ✅");
+      toast("success", "Senha do sistema atualizada.");
     } catch (e) {
       console.error(e);
-      toast("error", e?.response?.data?.mensagem || "Erro ao atualizar a senha do restaurante.");
+      toast("error", e?.response?.data?.mensagem || "Erro ao atualizar a senha do sistema.");
     } finally {
       setSalvandoSenha(false);
     }
@@ -1281,10 +1288,9 @@ const handleSalvar = async () => {
 
     if (data?.restaurante) {
       setForm((prev) => normalizeRestauranteConfig(data.restaurante, prev));
-      {
-        const resolvedLogo = resolveLogoUrl(data.restaurante);
-        if (resolvedLogo) setLogoPreview(`${resolvedLogo}?v=${Date.now()}`);
-      }
+      const resolvedLogo = resolveLogoUrl(data.restaurante);
+      setLogoPreview(resolvedLogo);
+      saveOrderSnapshot(getRestauranteId(), "logo", [resolvedLogo]);
     }
 
     toast("success", "Configurações salvas com sucesso!");
@@ -1387,7 +1393,7 @@ const handleSalvar = async () => {
       ],
       total: 31.48,
       formaPagamento: "Teste",
-      observacao: "Teste de impressão Movyo",
+      observacao: "Teste de impressão MV Sistemas",
       criadoEm: new Date().toISOString(),
     };
 
@@ -1436,7 +1442,7 @@ const handleSalvar = async () => {
         { nome: "X-Burger Artesanal", quantidade: 1, qtd: 1, adicionais: [{ nome: "Bacon extra" }, { nome: "Cheddar", quantidade: 2 }], observacao: "Sem cebola" },
         { nome: "Pizza metade calabresa/metade frango", quantidade: 1, qtd: 1, saboresSelecionados: ["Calabresa", "Frango c/ catupiry"], complementos: ["Borda recheada"], obs: "Caprichar no molho" },
       ],
-      observacao: "Teste de impressão da cozinha Movyo",
+      observacao: "Teste de impressão da cozinha MV Sistemas",
       criadoEm: new Date().toISOString(),
     };
 
@@ -1575,6 +1581,21 @@ const handleSalvar = async () => {
   const ifoodConectado = Boolean(ifoodStatus?.conectado || ifoodStatus?.merchantId);
   const ifoodWebhookUrl = ifoodStatus?.webhookUrl || `${API_URL}/api/ifood/webhook`;
   const ifoodEnvOk = Boolean(ifoodStatus?.env?.clientIdConfigurado && ifoodStatus?.env?.clientSecretConfigurado);
+  const cardapioPublicoUrl = form.slugIdentificador
+    ? `https://app.movyo.delivery/p/${encodeURIComponent(form.slugIdentificador)}`
+    : "https://app.movyo.delivery/p/SEU-LINK";
+  const nomeRestaurantePreview = form.nome?.trim() || "seu restaurante";
+  const saudacaoPersonalizada = form.mensagensPersonalizadas?.respostaSaudacao?.trim() || "";
+  const mensagemFechadoPersonalizada = form.mensagensPersonalizadas?.mensagemLojaFechada?.trim() || "";
+  const aplicarVariaveisPreview = (texto) => String(texto || "")
+    .replaceAll("{nomeCliente}", "Cliente")
+    .replaceAll("{nomeRestaurante}", nomeRestaurantePreview);
+  const previewSaudacao = saudacaoPersonalizada
+    ? aplicarVariaveisPreview(saudacaoPersonalizada)
+    : `Olá, Cliente! 😄👋\nSomos o restaurante *${nomeRestaurantePreview}*.`;
+  const previewFechado = mensagemFechadoPersonalizada
+    ? aplicarVariaveisPreview(mensagemFechadoPersonalizada)
+    : "⛔ Estamos fechados no momento.";
   const ifoodCodeExpired = ifoodStatus?.codeExpiresAt
     ? new Date(ifoodStatus.codeExpiresAt).getTime() < Date.now()
     : false;
@@ -1703,7 +1724,7 @@ const handleSalvar = async () => {
             <Grid item xs={12} sm={6}>
               <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
                 <Typography variant="subtitle2" fontWeight={700} mb={1}>
-                  Logo do restaurante
+                  Logo da empresa
                 </Typography>
 
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems="center">
@@ -1722,10 +1743,11 @@ const handleSalvar = async () => {
                     }}
                   >
                     {logoPreview ? (
-                      <img
+                      <CatalogImage
+                        restauranteId={getRestauranteId()}
                         src={logoPreview}
-                        alt="Prévia da logo"
-                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        alt="Logo da empresa"
+                        sx={{ width: "100%", height: "100%", objectFit: "contain" }}
                       />
                     ) : (
                       <Typography variant="caption" color="text.secondary" align="center" px={1}>
@@ -1755,18 +1777,6 @@ const handleSalvar = async () => {
                       </Button>
                     </Stack>
 
-                    <Typography variant="caption" color="text.secondary">
-                      PNG/JPG/WEBP • até 2MB. Ao enviar, a URL é salva no restaurante.
-                    </Typography>
-
-                    <TextField
-                      label="Logo URL (opcional)"
-                      name="logoUrl"
-                      fullWidth
-                      size="small"
-                      value={form.logoUrl || ""}
-                      onChange={handleChange}
-                    />
                   </Stack>
                 </Stack>
               </Paper>
@@ -1831,10 +1841,10 @@ const handleSalvar = async () => {
           <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
               <LockResetIcon fontSize="small" />
-              <Typography variant="h6">Senha do restaurante</Typography>
+              <Typography variant="h6">Senha do sistema</Typography>
             </Stack>
             <Typography variant="body2" color="text.secondary" mb={2}>
-              Use esta área para substituir a senha de acesso do painel desktop deste restaurante.
+              Altere a senha de acesso ao painel da empresa.
             </Typography>
 
             <Grid container spacing={2}>
@@ -2052,7 +2062,7 @@ const handleSalvar = async () => {
                     {!ifoodEnvOk && <Chip size="small" color="error" variant="outlined" label="Credenciais pendentes no .env" sx={{ fontWeight: 850 }} />}
                   </Stack>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.4, maxWidth: 760 }}>
-                    Vincule a conta do restaurante e receba pedidos iFood pelo MOVYO via webhook em tempo real.
+                    Vincule a conta do restaurante e receba pedidos iFood pelo MV Sistemas via webhook em tempo real.
                   </Typography>
                 </Box>
               </Stack>
@@ -2097,7 +2107,7 @@ const handleSalvar = async () => {
                         {ifoodConectado ? "Loja vinculada" : "Vincular loja iFood"}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        Use o código temporário para autorizar o MOVYO no Portal do Parceiro.
+                        Use o código temporário para autorizar o MV Sistemas no Portal do Parceiro.
                       </Typography>
                     </Box>
                     <Button
@@ -2619,31 +2629,114 @@ const handleSalvar = async () => {
         <TabPanel value={abaAtual} index={5}>
           <Divider sx={{ my: 2 }} />
           <Typography variant="h6" gutterBottom>
-            Mensagens personalizadas
+            Atendimento automático
           </Typography>
           <Typography variant="body2" color="text.secondary" mb={2}>
-            Personalize o texto que o cliente recebe no WhatsApp ou chatbot.
+            Personalize as respostas do bot. O link do cardápio é acrescentado automaticamente e não precisa ser digitado.
           </Typography>
 
-          <Grid container spacing={2}>
-            <Grid item xs={12}>
-              <TextField
-                label="Palavras-chave de saudação"
-                name="mensagensPersonalizadas.saudacoes"
-                fullWidth
-                value={form.mensagensPersonalizadas.saudacoes.join(", ")}
-                onChange={handleChange}
-                helperText="Ex: oi, olá, bom dia"
-              />
+          <Alert severity="info" sx={{ mb: 2, borderRadius: 3 }}>
+            Deixe uma mensagem em branco para continuar usando a resposta padrão atual do Movyo.
+            Você pode usar <strong>{"{nomeCliente}"}</strong> e <strong>{"{nomeRestaurante}"}</strong> no texto.
+          </Alert>
+
+          <Grid container spacing={2.5}>
+            <Grid item xs={12} lg={6}>
+              <Paper variant="outlined" sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 4, height: "100%" }}>
+                <Stack spacing={2}>
+                  <Box>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 900 }}>Saudação de boas-vindas</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Enviada quando o cliente iniciar a conversa com “oi”, “olá” ou outra palavra configurada.
+                    </Typography>
+                  </Box>
+
+                  <TextField
+                    label="Palavras que ativam a saudação"
+                    name="mensagensPersonalizadas.saudacoes"
+                    fullWidth
+                    value={(form.mensagensPersonalizadas?.saudacoes || []).join(", ")}
+                    onChange={handleChange}
+                    helperText="Separe por vírgulas. Se ficar vazio, o bot usa: oi, olá, bom dia, boa tarde e boa noite."
+                  />
+
+                  <TextField
+                    label="Sua saudação (opcional)"
+                    name="mensagensPersonalizadas.respostaSaudacao"
+                    fullWidth
+                    multiline
+                    minRows={4}
+                    value={form.mensagensPersonalizadas?.respostaSaudacao || ""}
+                    onChange={handleChange}
+                    placeholder={`Olá, {nomeCliente}! 👋\nBem-vindo ao {nomeRestaurante}. Como podemos ajudar?`}
+                    helperText={`${saudacaoPersonalizada.length}/600 caracteres · o link abaixo será incluído automaticamente`}
+                    inputProps={{ maxLength: 600 }}
+                  />
+
+                  <TextField
+                    label="Link incluído pelo bot"
+                    fullWidth
+                    size="small"
+                    value={cardapioPublicoUrl}
+                    InputProps={{
+                      readOnly: true,
+                      endAdornment: (
+                        <Tooltip title="Copiar link">
+                          <IconButton edge="end" onClick={() => copiarTexto(cardapioPublicoUrl, "Link do cardápio")}>
+                            <ContentCopyRoundedIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      ),
+                    }}
+                  />
+
+                  <Box sx={{ p: 2, borderRadius: 3, bgcolor: "rgba(37,211,102,.08)", border: "1px solid rgba(37,211,102,.22)" }}>
+                    <Typography variant="caption" sx={{ fontWeight: 900, color: "text.secondary" }}>PRÉVIA NO WHATSAPP</Typography>
+                    <Typography component="div" variant="body2" sx={{ mt: 1, whiteSpace: "pre-wrap" }}>
+                      {previewSaudacao}{"\n\n"}🌐 Cardápio: {cardapioPublicoUrl}
+                    </Typography>
+                  </Box>
+                </Stack>
+              </Paper>
             </Grid>
+
+            <Grid item xs={12} lg={6}>
+              <Paper variant="outlined" sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 4, height: "100%" }}>
+                <Stack spacing={2}>
+                  <Box>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 900 }}>Loja fechada</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Resposta enviada fora do horário cadastrado na aba Horários.
+                    </Typography>
+                  </Box>
+
+                  <TextField
+                    label="Mensagem de loja fechada (opcional)"
+                    name="mensagensPersonalizadas.mensagemLojaFechada"
+                    fullWidth
+                    multiline
+                    minRows={4}
+                    value={form.mensagensPersonalizadas?.mensagemLojaFechada || ""}
+                    onChange={handleChange}
+                    placeholder="Olá! No momento estamos fechados, mas você pode consultar nosso cardápio e voltar a pedir no próximo horário."
+                    helperText={`${mensagemFechadoPersonalizada.length}/600 caracteres · o link do cardápio será incluído automaticamente`}
+                    inputProps={{ maxLength: 600 }}
+                  />
+
+                  <Box sx={{ p: 2, borderRadius: 3, bgcolor: "rgba(245,158,11,.08)", border: "1px solid rgba(245,158,11,.24)" }}>
+                    <Typography variant="caption" sx={{ fontWeight: 900, color: "text.secondary" }}>PRÉVIA FORA DO HORÁRIO</Typography>
+                    <Typography component="div" variant="body2" sx={{ mt: 1, whiteSpace: "pre-wrap" }}>
+                      {previewFechado}{"\n\n"}🌐 Cardápio: {cardapioPublicoUrl}
+                    </Typography>
+                  </Box>
+                </Stack>
+              </Paper>
+            </Grid>
+
             <Grid item xs={12}>
-              <TextField
-                label="Resposta para saudação"
-                name="mensagensPersonalizadas.respostaSaudacao"
-                fullWidth
-                value={form.mensagensPersonalizadas.respostaSaudacao}
-                onChange={handleChange}
-              />
+              <Divider sx={{ my: 0.5 }}>
+                <Chip label="Atualizações do pedido" size="small" />
+              </Divider>
             </Grid>
             <Grid item xs={12}>
               <TextField

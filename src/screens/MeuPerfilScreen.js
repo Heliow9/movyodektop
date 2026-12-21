@@ -54,7 +54,7 @@ function LabelRow({ icon, label, value, onCopy }) {
     <View style={styles.row}>
       <View style={styles.rowLeft}>
         <View style={styles.rowIcon}>
-          <Ionicons name={icon} size={16} color="#ff3b8a" />
+          <Ionicons name={icon} size={16} color="#087246" />
         </View>
 
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -286,7 +286,7 @@ export default function MeuPerfilScreen({ navigation, onLogout }) {
               Meu perfil
             </Text>
             <Text style={styles.subTitle} numberOfLines={1}>
-              {restaurante?.nome || "Movyo Garçom"}
+              {restaurante?.nome || "MV Sistemas"}
             </Text>
           </View>
 
@@ -568,7 +568,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 14,
-    backgroundColor: "rgba(255,59,138,0.10)",
+    backgroundColor: "rgba(8,114,70,0.10)",
     alignItems: "center",
     justifyContent: "center",
   },

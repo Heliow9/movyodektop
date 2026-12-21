@@ -42,7 +42,7 @@ export default function UpdateManager() {
       : unavailable
         ? state.error || 'O servidor de atualização está temporariamente indisponível.'
         : upToDate
-          ? `O Movyo já está atualizado na versão ${state.currentVersion}.`
+          ? `O MV Sistemas já está atualizado na versão ${state.currentVersion}.`
           : state.status === 'available'
             ? `Nova versão ${state.availableVersion || ''} encontrada.`
             : '';
@@ -68,10 +68,10 @@ export default function UpdateManager() {
       {state.mandatory && (
         <Backdrop open sx={{ zIndex: 20000, background: 'rgba(15,23,42,.86)', backdropFilter: 'blur(10px)' }}>
           <Paper sx={{ width: 'min(560px,92vw)', p: 5, borderRadius: 5, textAlign: 'center' }}>
-            <SystemUpdateAltRoundedIcon sx={{ fontSize: 64, color: '#ff3b8a' }} />
+            <SystemUpdateAltRoundedIcon sx={{ fontSize: 64, color: '#087246' }} />
             <Typography variant="h4" fontWeight={950} mt={2}>Atualização obrigatória</Typography>
             <Typography color="text.secondary" mt={1.5}>
-              Uma versão essencial do Movyo precisa ser instalada para manter compatibilidade, segurança e funcionamento correto.
+              Uma versão essencial do MV Sistemas precisa ser instalada para manter compatibilidade, segurança e funcionamento correto.
             </Typography>
             {downloading && (
               <Box mt={3}>
@@ -85,7 +85,7 @@ export default function UpdateManager() {
               size="large"
               variant="contained"
               disabled={!ready && downloading}
-              sx={{ mt: 3, borderRadius: 3, background: 'linear-gradient(135deg,#ff3b8a,#ff7a45)' }}
+              sx={{ mt: 3, borderRadius: 3, background: 'linear-gradient(135deg,#087246,#145257)' }}
               onClick={() => ready ? window.electron?.aplicarAtualizacao?.() : window.electron?.verificarAtualizacao?.()}
             >
               {ready ? 'Reiniciar e instalar agora' : unavailable ? 'Tentar novamente' : 'Baixando atualização...'}

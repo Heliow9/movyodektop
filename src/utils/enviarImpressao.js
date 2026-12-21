@@ -1,6 +1,6 @@
 // src/utils/enviarImpressao.js
 /* =========================================================
-   ✅ IMPRESSÃO (Movyo) — preferindo Serviço 9100
+   ✅ IMPRESSÃO (MV Sistemas) — preferindo Serviço 9100
    - Usa SEMPRE as configs salvas em localStorage ("printSettings")
    - Primeiro tenta imprimir via Socket.IO (localhost:9100)
    - Fallback: Electron (window.electron.printContent / printTicket / imprimir / printHtml)
@@ -321,7 +321,7 @@ function normalizePedidoParaServico(pedido, opts = {}) {
     safeText(pedido?.restaurantName) ||
     safeText(pedido?.restaurante?.nome) ||
     safeText(pedido?.restaurante?.nomeFantasia) ||
-    "Movyo Food";
+    "MV Sistemas";
 
   // itens: garantir sabores/observação existindo
   const itens = Array.isArray(pedido?.itens) ? pedido.itens : [];
@@ -511,7 +511,7 @@ function printWithService9100({ layout, nomeImpressora, modeloImpressora, dados,
   });
 }
 
-async function printWithPluginHTTP({ layout, nomeImpressora, modeloImpressora, dados, printSettings, jobKey }, timeoutMs = 5000) {
+export async function printWithPluginHTTP({ layout, nomeImpressora, modeloImpressora, dados, printSettings, jobKey }, timeoutMs = 5000) {
   const payload = {
     layout,
     nomeImpressora,
@@ -550,7 +550,8 @@ async function printWithPluginHTTP({ layout, nomeImpressora, modeloImpressora, d
           try { data = await res.json(); } catch { data = await res.text(); }
           return { ok: true, via: "plugin_http", endpoint: url, payload: data };
         }
-        lastError = new Error(`Plugin HTTP ${res.status} em ${url}`);
+        const failure = await res.json().catch(() => null);
+        lastError = new Error(failure?.error || `Plugin HTTP ${res.status} em ${url}`);
       } catch (err) {
         lastError = err;
       }
@@ -608,7 +609,7 @@ function getResumoItemLinhas(item) {
 }
 
 function buildTicketHTML(pedido, ctx = {}, ps = {}, opts = {}) {
-  const nomeRestaurante = safeText(ctx.nomeRestaurante || "Movyo Food");
+  const nomeRestaurante = safeText(ctx.nomeRestaurante || "MV Sistemas");
   const restauranteTelefone = safeText(ctx.restauranteTelefone || "");
 
   const tipoImpressao = safeText(opts?.tipoImpressao || "balcao"); // "cozinha" | "balcao"
@@ -748,7 +749,7 @@ export async function enviarParaImpressao(pedido, ctx = {}) {
   const tipoImpressao = safeText(ctx.tipoImpressao || "balcao");
   const ps = loadPrintSettings(tipoImpressao);
 
-  const nomeRestaurante = safeText(ctx.nomeRestaurante || ctx.restauranteNome || ctx.restaurantName || "Movyo Food");
+  const nomeRestaurante = safeText(ctx.nomeRestaurante || ctx.restauranteNome || ctx.restaurantName || "MV Sistemas");
 
   const printSettings = {
     columns: clampInt(ps.columns, 20, 64, 48),

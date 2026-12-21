@@ -5,6 +5,8 @@ import Typography from "@mui/material/Typography";
 import CssBaseline from "@mui/material/CssBaseline";
 import Logo from "../src/assets/logo.png";
 import Login from "./pages/Login";
+import Varejo from "./pages/Varejo";
+import VarejoFiscal from "./pages/VarejoFiscal";
 import Home from "./pages/Home";
 import Resumo from "./pages/Resumo";
 import Whatsapp from "./pages/Whatsapp";
@@ -17,7 +19,7 @@ import Motoristas from "./pages/Motoristas";
 import Configuracoes from "./pages/Configuracoes";
 import Sidebar from "./components/SideBar";
 import Estoque from "./pages/Estoque";
-import Caixa from "./pages/Caixa";
+import Financeiro from "./pages/Financeiro";
 import Diagnostico from "./pages/Diagnostico";
 import GuiaOperacao from "./pages/GuiaOperacao";
 import UpdateManager from "./components/UpdateManager";
@@ -26,7 +28,10 @@ import PlanUpgradeScreen from "./components/PlanUpgradeScreen";
 import { saveValidLicense, getOfflineGrace, clearLicenseCache } from "./utils/offlineLicense";
 import { PedidosProvider } from "../src/contexts/PedidosContext";
 import GlobalPedidosSync from "./components/GlobalPedidosSync";
+import TerminalConnectivity from "./components/TerminalConnectivity";
+import { pairDesktopStoreSession } from "./services/operationalConnection";
 import { ACCESS_BLOCK_EVENT, AUTH_EXPIRED_EVENT, ensureRefreshSession, fetchMe } from "./services/api";
+import { clearDesktopStoreSession, usesRetailStore } from "./services/operationalConnection";
 import {
   getAuthBlockMessageFromError,
   getRestauranteAccessBlockMessage,
@@ -48,6 +53,8 @@ function getStoredAuth() {
 }
 
 function clearStoredAuth() {
+  clearDesktopStoreSession();
+  clearLicenseCache();
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem(RESTAURANTE_ID_KEY);
@@ -81,7 +88,7 @@ class PageErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
-    console.error("[Movyo] Erro de renderização na página:", error, info);
+    console.error("[MV Sistemas] Erro de renderização na página:", error, info);
   }
 
   render() {
@@ -110,13 +117,13 @@ function Splash({ message = "Preparando seu painel..." }) {
       flexDirection="column"
       sx={{
         background:
-          "radial-gradient(circle at 25% 15%, rgba(255,59,138,.18), transparent 28rem), radial-gradient(circle at 78% 5%, rgba(255,155,45,.22), transparent 26rem), linear-gradient(180deg, #fff8fc 0%, #f4f7fb 100%)",
+          "radial-gradient(circle at 25% 15%, rgba(8,114,70,.18), transparent 28rem), radial-gradient(circle at 78% 5%, rgba(7,50,89,.22), transparent 26rem), linear-gradient(180deg, #fff8fc 0%, #f4f7fb 100%)",
         animation: "fadeIn 1s ease-in-out",
       }}
     >
       <img
         src={Logo}
-        alt="Movyo"
+        alt="MV Sistemas"
         style={{
           width: 220,
           marginBottom: 20,
@@ -131,9 +138,9 @@ function Splash({ message = "Preparando seu painel..." }) {
         sx={{
           width: 40,
           height: 40,
-          border: "4px solid rgba(255,59,138,.16)",
-          borderTop: "4px solid #ff3b8a",
-          boxShadow: "0 12px 30px rgba(255,59,138,.18)",
+          border: "4px solid rgba(8,114,70,.16)",
+          borderTop: "4px solid #087246",
+          boxShadow: "0 12px 30px rgba(8,114,70,.18)",
           borderRadius: "50%",
           animation: "spin 1s linear infinite",
         }}
@@ -177,8 +184,18 @@ export default function App() {
   const [splashMessage] = useState(
     () => sessionStorage.getItem("movyoTransitionMessage") || "Preparando seu painel..."
   );
-  const validationInFlightRef = useRef(false);
+  const validationInFlightRef = useRef(null);
   const logoutInFlightRef = useRef(false);
+  const [offlineDeadline, setOfflineDeadline] = useState(0);
+
+  const validateOffline = useCallback((restauranteId) => {
+    if (sessionStorage.getItem(ACCESS_MESSAGE_KEY)) return false;
+    const grace = getOfflineGrace(restauranteId);
+    setOfflineDeadline(grace.allowed ? grace.deadline : 0);
+    if (grace.allowed) return true;
+    setBlockedReason("Conexão necessária. A validação offline expirou ou não está disponível para esta conta.");
+    return false;
+  }, []);
 
   const forceLogout = useCallback(async (message) => {
     if (logoutInFlightRef.current) return;
@@ -205,44 +222,103 @@ export default function App() {
   const validateAccess = useCallback(
     async (authToValidate = getStoredAuth()) => {
       if (!authToValidate?.token || !authToValidate?.restauranteId) return false;
-      if (validationInFlightRef.current) return true;
-
-      validationInFlightRef.current = true;
+      const { restauranteId, token } = authToValidate;
+      const retail = usesRetailStore();
+      const localMode = ["server", "terminal"].includes(window.movyoInstall?.role);
+      if (!retail && localMode && !sessionStorage.getItem(ACCESS_MESSAGE_KEY) && getOfflineGrace(restauranteId).allowed) {
+        return validateOffline(restauranteId);
+      }
+      if (!retail && navigator.onLine === false) return validateOffline(restauranteId);
+      const current = validationInFlightRef.current;
+      if (current?.token === token && current.restauranteId === restauranteId) return current.task;
+      const validation = { token, restauranteId };
+      const isCurrent = () => validationInFlightRef.current === validation &&
+        getStoredAuth()?.restauranteId === restauranteId;
+      validationInFlightRef.current = validation;
+      validation.task = (async () => {
       try {
-        const response = await fetchMe(authToValidate.token);
-        await ensureRefreshSession();
+        const response = await fetchMe(token);
+        if (!isCurrent()) return false;
         const restaurante = restaurantFromMeResponse(response?.data);
+        if (retail) {
+          if (String(restaurante?.id || restaurante?._id) !== restauranteId ||
+              !["mercado", "supermercado", "hortifruti"].includes(restaurante?.segmento)) {
+            setBlockedReason("O servidor não confirmou esta conta de varejo.");
+            return false;
+          }
+          setCurrentRestaurant(saveStoredPlan(restaurante));
+          setBlockedReason("");
+          return true;
+        }
         const blockMessage = getRestauranteAccessBlockMessage(restaurante);
-
         if (blockMessage) {
           await forceLogout(blockMessage);
           return false;
         }
-
-        saveValidLicense(restaurante);
+        await ensureRefreshSession();
+        if (!isCurrent()) return false;
+        let licenseRestaurant = restaurante;
+        if (["server", "terminal"].includes(window.movyoInstall?.role)) {
+          const proof = await window.electron?.validarLicencaLocal?.(String(restauranteId));
+          if (!isCurrent()) return false;
+          if (proof?.status === "blocked") {
+            const message = proof.reason === "LICENCA_VENCIDA"
+              ? "Licença vencida. Regularize o plano para continuar usando o Movyo."
+              : "Restaurante bloqueado. Entre em contato com o suporte Movyo.";
+            await forceLogout(message);
+            return false;
+          }
+          if (proof?.status !== "valid") return validateOffline(restauranteId);
+          licenseRestaurant = proof.restaurante;
+        }
+        if (!saveValidLicense(licenseRestaurant, restauranteId)) {
+          setBlockedReason("A API não confirmou a licença para esta conta. Valide novamente.");
+          return false;
+        }
+        setOfflineDeadline(localMode ? getOfflineGrace(restauranteId).deadline : 0);
         setCurrentRestaurant(saveStoredPlan(restaurante));
         sessionStorage.removeItem(ACCESS_MESSAGE_KEY);
         setBlockedReason("");
         return true;
       } catch (error) {
+        if (!isCurrent()) return false;
+        if (retail) {
+          setBlockedReason(error.response?.data?.mensagem || "Não foi possível acessar o servidor do varejo na rede local.");
+          return false;
+        }
         const blockMessage = getAuthBlockMessageFromError(error);
         if (blockMessage) {
           await forceLogout(blockMessage);
           return false;
         }
 
-        // Falha temporária usa a última validação válida por um período controlado.
-        const grace = getOfflineGrace();
         console.warn("Não foi possível validar a licença agora:", error?.message || error);
-        if (grace.allowed) return true;
-        setBlockedReason("Não foi possível validar a licença com o servidor por mais de 12 horas. Conecte este computador à internet e tente novamente.");
+        const status = error?.response?.status;
+        if (!status || [408, 429, 502, 503, 504].includes(status)) return validateOffline(restauranteId);
+        setBlockedReason("O servidor não confirmou a licença para esta sessão. Valide novamente.");
         return false;
       } finally {
-        validationInFlightRef.current = false;
+        if (validationInFlightRef.current === validation) validationInFlightRef.current = null;
       }
+      })();
+      return validation.task;
     },
-    [forceLogout]
+    [forceLogout, validateOffline]
   );
+
+  useEffect(() => {
+    if (!offlineDeadline || !auth?.restauranteId) return undefined;
+    let timer;
+    function schedule() {
+      timer = setTimeout(() => {
+        const remaining = offlineDeadline - Date.now();
+        if (remaining > 0) return schedule();
+        if (getStoredAuth()?.restauranteId === auth.restauranteId) void validateAccess(getStoredAuth());
+      }, Math.min(2147483647, Math.max(0, offlineDeadline - Date.now())));
+    }
+    schedule();
+    return () => clearTimeout(timer);
+  }, [auth?.restauranteId, offlineDeadline, validateAccess]);
 
   useEffect(() => {
     let alive = true;
@@ -343,16 +419,35 @@ export default function App() {
 
     window.addEventListener("focus", onFocus);
     window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOnline);
     document.addEventListener("visibilitychange", onVisibilityChange);
     const timer = setInterval(runValidation, ACCESS_VALIDATION_INTERVAL_MS);
 
     return () => {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOnline);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       clearInterval(timer);
     };
   }, [auth?.restauranteId, auth?.token, validateAccess]);
+
+  useEffect(() => {
+    if (!auth?.restauranteId || !auth?.token || usesRetailStore()) return undefined;
+    const link = () => {
+      const stored = getStoredAuth();
+      if (stored && !sessionStorage.getItem(ACCESS_MESSAGE_KEY)) {
+        pairDesktopStoreSession({ restaurantId: stored.restauranteId, token: stored.token }).catch(() => {});
+      }
+    };
+    link();
+    const timer = setInterval(link, 60000);
+    window.addEventListener('online', link);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', link);
+    };
+  }, [auth?.restauranteId, auth?.token]);
 
   const authenticated = useMemo(
     () => Boolean(auth?.token && auth?.restauranteId),
@@ -362,11 +457,28 @@ export default function App() {
   if (mostrandoSplash) return <Splash message={splashMessage} />;
 
   if (blockedReason) {
-    return <AccessBlockedScreen
+    return <>
+      {usesRetailStore() && <TerminalConnectivity />}
+      <AccessBlockedScreen
       message={blockedReason}
       onRetry={async()=>{ let stored=getStoredAuth(); if(!stored){const token=sessionStorage.getItem('movyoBlockedToken');const restauranteId=sessionStorage.getItem('movyoBlockedRestaurantId');if(token&&restauranteId){localStorage.setItem(TOKEN_KEY,token);localStorage.setItem(RESTAURANTE_ID_KEY,restauranteId);stored={token,restauranteId};}} if(stored){ setMostrandoSplash(true); const ok=await validateAccess(stored); setMostrandoSplash(false); if(ok){sessionStorage.removeItem('movyoBlockedToken');sessionStorage.removeItem('movyoBlockedRestaurantId');setAuth(getStoredAuth());} } }}
       onLogout={async()=>{ sessionStorage.removeItem(ACCESS_MESSAGE_KEY); sessionStorage.removeItem('movyoBlockedToken'); sessionStorage.removeItem('movyoBlockedRestaurantId'); setBlockedReason(''); clearLicenseCache(); clearStoredAuth(); await clearElectronAuth(); window.location.hash='#/login'; }}
-    />;
+      />
+    </>;
+  }
+
+  if (authenticated && ["mercado", "supermercado", "hortifruti"].includes(currentRestaurant.segmento)) {
+    return (
+      <PageErrorBoundary key={auth.restauranteId}>
+        <CssBaseline />
+        <TerminalConnectivity />
+        <Varejo
+          key={`${auth.restauranteId}:${currentRestaurant.operadorId || "master"}`}
+          empresa={currentRestaurant}
+          onLogout={() => forceLogout()}
+        />
+      </PageErrorBoundary>
+    );
   }
 
   return (
@@ -375,6 +487,7 @@ export default function App() {
         <CssBaseline />
         <AuthRedirector authenticated={authenticated} />
         <GlobalPedidosSync authenticated={authenticated} />
+        <TerminalConnectivity />
         <Routes>
           <Route
             path="/login"
@@ -471,13 +584,14 @@ export default function App() {
               )
             }
           />
+          <Route path="/caixa" element={<Navigate to="/financeiro/caixa" replace />} />
           <Route
-            path="/caixa"
+            path="/financeiro/:aba?"
             element={
               authenticated ? (
                 <Layout restaurante={currentRestaurant}>
                   <PageErrorBoundary>
-                    <Caixa />
+                    <Financeiro />
                   </PageErrorBoundary>
                 </Layout>
               ) : (
@@ -569,6 +683,17 @@ export default function App() {
                 </Layout>
               ) : <Navigate to="/login" replace />
             }
+          />
+
+          <Route
+            path="/fiscal"
+            element={authenticated ? (
+              <Layout restaurante={currentRestaurant}>
+                <PageErrorBoundary>
+                  <div className="mv-restaurant-fiscal"><VarejoFiscal restaurant /></div>
+                </PageErrorBoundary>
+              </Layout>
+            ) : <Navigate to="/login" replace />}
           />
 
           <Route

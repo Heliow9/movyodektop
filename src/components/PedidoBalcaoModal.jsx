@@ -44,6 +44,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import RemoveIcon from "@mui/icons-material/Remove";
 import RestaurantMenuIcon from "@mui/icons-material/RestaurantMenu";
 import SearchIcon from "@mui/icons-material/Search";
+import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
 
 import axios from "axios";
 
@@ -51,6 +52,12 @@ import { enviarParaImpressao } from "../utils/enviarImpressao";
 import iconPath from "../assets/movyo.png";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
+
+import { readOrderSnapshot, saveOrderSnapshot } from "../utils/offlineOrderCache.mjs";
+import { useCatalogImage } from "./CatalogImage";
+import { cacheCatalogImages } from "../utils/catalogImageCache";
+import { resolveCatalogProductImage } from "../utils/resolveAssetUrl";
+import brandMark from "../assets/brand-mark.png";
 
 const ENDPOINTS = {
   buscarClientePorTelefone: (telefone) => `${API_URL}/api/clientes/${encodeURIComponent(telefone)}`,
@@ -78,9 +85,6 @@ const ENDPOINTS = {
   postPix: (pedidoId) => ENDPOINTS.pixCandidates(pedidoId),
   getPixStatus: (pedidoId, paymentId) => ENDPOINTS.pixStatusCandidates(pedidoId, paymentId),
 };
-
-const DEFAULT_RESTAURANTE_LOGO =
-  "https://w7.pngwing.com/pngs/325/728/png-transparent-emblem-label-logo-arrows-elements-outline-icon.png";
 
 /* =========================
    helpers (copiados do Home)
@@ -359,141 +363,34 @@ function getProdutoCategoriaTexto(p) {
 /* =========================
    UI helpers
 ========================= */
-function SmartThumb({
-  src,
-  alt,
-  size = 56,
-  restauranteLogo = DEFAULT_RESTAURANTE_LOGO,
-  rounded = 14,
-  watermark = true,
-  preferCircularOnFallback = true,
-}) {
-  const [loaded, setLoaded] = useState(false);
-  const [errored, setErrored] = useState(false);
-
-  const hasSrc = !!String(src || "").trim();
-  const isFallback = errored || !hasSrc;
-  const showSrc = isFallback ? restauranteLogo : src;
-
-  useEffect(() => {
-    setLoaded(false);
-    setErrored(false);
-  }, [src, restauranteLogo]);
+function SmartThumb({ src, restauranteId, alt, width = "100%", height = 132 }) {
+  const foto = useCatalogImage(restauranteId, resolveCatalogProductImage(src));
+  const [fotoIndisponivel, setFotoIndisponivel] = useState(null);
+  const mostrarFoto = Boolean(foto && fotoIndisponivel !== foto);
 
   return (
-    <Box
-      sx={{
-        position: "relative",
-        width: size,
-        height: size,
-        borderRadius: rounded,
-        overflow: "hidden",
-        bgcolor: "rgba(2,6,23,0.06)",
-        flexShrink: 0,
-      }}
-    >
-      <Box
-        sx={{
-          position: "absolute",
-          inset: 0,
-          backgroundImage: `url(${restauranteLogo || DEFAULT_RESTAURANTE_LOGO})`,
-          backgroundSize: "cover",
-          backgroundPosition: "center",
-          filter: "blur(14px)",
-          transform: "scale(1.12)",
-          opacity: loaded ? 0 : 1,
-          transition: "opacity 180ms ease",
-        }}
-      />
-
-      {!loaded && (
-        <Box sx={{ position: "absolute", inset: 0 }}>
-          <Skeleton variant="rectangular" width="100%" height="100%" />
-        </Box>
-      )}
-
+    <Box sx={{
+      width, height, display: "grid", placeItems: "center", flexShrink: 0,
+      gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr)",
+      overflow: "hidden", borderRadius: 2, bgcolor: "#edf4f4",
+    }}>
       <Box
         component="img"
-        src={showSrc || restauranteLogo || DEFAULT_RESTAURANTE_LOGO}
-        alt={alt || ""}
-        onLoad={() => setLoaded(true)}
-        onError={() => {
-          setErrored(true);
-          setLoaded(true);
-        }}
+        src={mostrarFoto ? foto : brandMark}
+        alt={mostrarFoto ? alt : "Logo da MV Sistemas"}
+        onError={mostrarFoto ? () => setFotoIndisponivel(foto) : undefined}
         sx={{
-          position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-          objectFit: isFallback ? "contain" : "cover",
-          p: isFallback && preferCircularOnFallback ? 1.1 : 0,
-          opacity: loaded ? 1 : 0,
-          transition: "opacity 220ms ease",
-          borderRadius: isFallback && preferCircularOnFallback ? "999px" : 0,
-          backgroundColor: isFallback ? "rgba(255,255,255,0.9)" : "transparent",
-          boxShadow:
-            isFallback && preferCircularOnFallback
-              ? "inset 0 0 0 2px rgba(2,6,23,0.10)"
-              : "none",
+          display: "block",
+          objectFit: "contain",
+          ...(mostrarFoto
+            ? { width: "100%", height: "100%", boxSizing: "border-box", p: 0.5 }
+            : { width: "50%", height: "50%", maxWidth: 86, maxHeight: 70 }),
         }}
       />
-
-      {watermark && (
-        <Box
-          sx={{
-            position: "absolute",
-            right: 6,
-            bottom: 6,
-            width: Math.max(18, Math.round(size * 0.3)),
-            height: Math.max(18, Math.round(size * 0.3)),
-            borderRadius: "999px",
-            overflow: "hidden",
-            bgcolor: "#fff",
-            boxShadow: "0 4px 12px rgba(2,6,23,0.14)",
-            border: "2px solid rgba(255,255,255,0.95)",
-          }}
-          title="Restaurante"
-        >
-          <Box
-            component="img"
-            src={restauranteLogo || DEFAULT_RESTAURANTE_LOGO}
-            alt="Logo do restaurante"
-            onError={(e) => {
-              e.currentTarget.src = DEFAULT_RESTAURANTE_LOGO;
-            }}
-            sx={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "999px" }}
-          />
-        </Box>
-      )}
     </Box>
   );
 }
-
-function SaveIconShim() {
-  return (
-    <Box
-      sx={{
-        width: 18,
-        height: 18,
-        borderRadius: 1.2,
-        bgcolor: "rgba(2,6,23,0.10)",
-        display: "grid",
-        placeItems: "center",
-        fontSize: 10,
-        fontWeight: 900,
-        color: "#0f172a",
-      }}
-    >
-      S
-    </Box>
-  );
-}
-
-/* =========================
-   Modal Config Produto (ajustado)
-========================= */
-function ModalConfigProdutoBalcao({ open, onClose, produto, onConfirm, restauranteLogo }) {
+function ModalConfigProdutoBalcao({ open, onClose, produto, onConfirm, restauranteId }) {
   const [saboresSelecionados, setSaboresSelecionados] = useState([]);
   const [bordaSelecionada, setBordaSelecionada] = useState("nenhum");
   const [complementosSelecionados, setComplementosSelecionados] = useState([]);
@@ -715,13 +612,10 @@ function ModalConfigProdutoBalcao({ open, onClose, produto, onConfirm, restauran
       <DialogContent sx={{ pt: 2 }}>
         <Box sx={{ mb: 2, borderRadius: 2, overflow: "hidden", width: "100%", height: 190 }}>
           <SmartThumb
+            restauranteId={restauranteId}
             src={produto.imagem}
             alt={produto.nome}
-            size={190}
-            rounded={16}
-            restauranteLogo={restauranteLogo || DEFAULT_RESTAURANTE_LOGO}
-            watermark
-            preferCircularOnFallback
+            height={190}
           />
         </Box>
 
@@ -1417,7 +1311,7 @@ export default function PedidoBalcaoModal({
     [onNotify]
   );
 
-  const restauranteLogo = useMemo(() => String(logoUrl || "").trim() || DEFAULT_RESTAURANTE_LOGO, [logoUrl]);
+  const restauranteLogo = useCatalogImage(restauranteId, logoUrl);
 
   const DRAFT_KEY = useMemo(
     () => (restauranteId ? `movyo:balcaoDraft:${restauranteId}` : `movyo:balcaoDraft`),
@@ -1583,6 +1477,12 @@ export default function PedidoBalcaoModal({
 
   const carregarProdutosBalcao = useCallback(async () => {
     if (!restauranteId) return;
+    const cached = readOrderSnapshot(restauranteId, "catalogo");
+    if (cached) setBalcaoProdutos(cached.items);
+    if (navigator.onLine === false) {
+      if (!cached) notify("Abra o catálogo com internet para disponibilizá-lo offline.", "warning");
+      return;
+    }
     setBalcaoProdLoading(true);
     try {
       const res = await axios.get(`${API_URL}/api/produtos/${restauranteId}`, { headers: authHeaders() });
@@ -1591,10 +1491,12 @@ export default function PedidoBalcaoModal({
         .filter((p) => p?.ativo !== false)
         .map((p) => normalizeProdutoParaConfig(p))
         .filter(Boolean);
+      saveOrderSnapshot(restauranteId, "catalogo", normalizados);
       setBalcaoProdutos(normalizados);
+      void cacheCatalogImages(restauranteId, normalizados.map((item) => ({ imagem: resolveCatalogProductImage(item.imagem) })));
     } catch (e) {
       console.warn("Erro ao carregar produtos (balcão):", e?.response?.data || e?.message);
-      notify("Erro ao carregar produtos do balcão.", "error");
+      notify(cached ? "Exibindo o último catálogo salvo." : "Erro ao carregar produtos do balcão.", cached ? "warning" : "error");
     } finally {
       setBalcaoProdLoading(false);
     }
@@ -1934,10 +1836,14 @@ export default function PedidoBalcaoModal({
     notify,
   ]);
 
+  const quantidadeItens = validarItens().length;
+  const podePagar = !balcaoSaving && quantidadeItens > 0;
+
   return (
     <>
       <Dialog
         open={open}
+        aria-labelledby="pedido-balcao-title"
         onClose={(e, reason) => {
           if (balcaoSaving) return;
           if (reason === "backdropClick") return;
@@ -1945,48 +1851,37 @@ export default function PedidoBalcaoModal({
         }}
         fullWidth
         maxWidth="xl"
+        PaperProps={{ sx: { borderRadius: { xs: 2, md: 3 }, mx: { xs: 1, md: 2 }, width: "100%" } }}
       >
-        <DialogTitle sx={{ fontWeight: 950, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <Stack>
-            <Typography fontWeight={950}>Pedido balcão (sem mesa)</Typography>
-            <Typography variant="caption" color="text.secondary">
-              Telefone puxa cliente/endereço • Pagamento parcial • Quitou =&gt; vai pra produção
-            </Typography>
+        <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#fff", bgcolor: "#073259" }}>
+          <Stack direction="row" spacing={1.25} alignItems="center">
+            {!!restauranteLogo && (
+              <Box component="img" src={restauranteLogo} alt="" sx={{ width: 36, height: 36, borderRadius: 1.25, bgcolor: "#fff", objectFit: "contain" }} />
+            )}
+            <Typography id="pedido-balcao-title" component="span" variant="h6" fontWeight={800}>Pedido de balcão</Typography>
           </Stack>
-
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Tooltip title="Imprimir comanda do balcão">
-              <span>
-                <IconButton onClick={imprimirBalcao} disabled={balcaoSaving}>
-                  <PrintIcon />
-                </IconButton>
-              </span>
-            </Tooltip>
-
-            <IconButton onClick={closeModal} disabled={balcaoSaving}>
-              <CloseIcon />
-            </IconButton>
-          </Stack>
+          <IconButton aria-label="Fechar pedido de balcão" onClick={closeModal} disabled={balcaoSaving} sx={{ color: "inherit" }}>
+            <CloseIcon />
+          </IconButton>
         </DialogTitle>
 
         <Divider />
 
-        <DialogContent sx={{ p: 0 }}>
-          <Box sx={{ px: 2, pt: 1.5 }}>
-            <Tabs value={balcaoTab} onChange={(_, v) => setBalcaoTab(v)} sx={{ minHeight: 40 }}>
+        <DialogContent sx={{ p: 0, bgcolor: "#f6f9fb" }}>
+          <Box sx={{ px: 2, position: "sticky", top: 0, zIndex: 1, bgcolor: "#fff", borderBottom: "1px solid #dce6e9" }}>
+            <Tabs aria-label="Pedido de balcão" value={balcaoTab} onChange={(_, v) => setBalcaoTab(v)} sx={{ minHeight: 44 }}>
               <Tab icon={<RestaurantMenuIcon />} iconPosition="start" label="Catálogo" sx={{ minHeight: 40, fontWeight: 900, textTransform: "none" }} />
-              <Tab icon={<ReceiptLongIcon />} iconPosition="start" label="Comanda" sx={{ minHeight: 40, fontWeight: 900, textTransform: "none" }} />
+              <Tab icon={<ReceiptLongIcon />} iconPosition="start"
+                label={quantidadeItens > 0 ? `Comanda (${quantidadeItens})` : "Comanda"}
+                sx={{ minHeight: 40, fontWeight: 900, textTransform: "none" }} />
             </Tabs>
           </Box>
-
-          <Divider />
 
           <Box
             sx={{
               display: "grid",
-              gridTemplateColumns: { xs: "1fr", md: "1.25fr 0.75fr" },
+              gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) minmax(290px, 32%)" },
               gap: 0,
-              minHeight: "78vh",
             }}
           >
             {/* LEFT */}
@@ -1996,15 +1891,16 @@ export default function PedidoBalcaoModal({
                   <Stack direction={{ xs: "column", sm: "row" }} spacing={1.2} alignItems={{ sm: "center" }} sx={{ mb: 1.4 }}>
                     <TextField
                       fullWidth
+                      size="small"
+                      label="Buscar produto"
                       value={balcaoBusca}
                       onChange={(e) => setBalcaoBusca(e.target.value)}
-                      placeholder="Buscar produto..."
                       InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }}
                     />
 
                     <Button
                       variant="outlined"
-                      startIcon={<RefreshIcon />}
+                      startIcon={balcaoProdLoading ? <CircularProgress size={16} /> : <RefreshIcon />}
                       onClick={carregarProdutosBalcao}
                       disabled={balcaoProdLoading}
                       sx={{ whiteSpace: "nowrap", fontWeight: 900 }}
@@ -2019,6 +1915,7 @@ export default function PedidoBalcaoModal({
                         key={cat}
                         clickable
                         label={cat}
+                        aria-pressed={balcaoCategoriaAtiva === cat}
                         onClick={() => setBalcaoCategoriaAtiva(cat)}
                         color={balcaoCategoriaAtiva === cat ? "primary" : "default"}
                         variant={balcaoCategoriaAtiva === cat ? "filled" : "outlined"}
@@ -2027,8 +1924,8 @@ export default function PedidoBalcaoModal({
                     ))}
                   </Box>
 
-                  {balcaoProdLoading ? (
-                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 1.4 }}>
+                  {balcaoProdLoading && balcaoProdutos.length === 0 ? (
+                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 176px), 1fr))", gap: 1.4 }}>
                       {Array.from({ length: 10 }).map((_, i) => (
                         <Card key={i} sx={{ borderRadius: 3 }}>
                           <CardContent>
@@ -2040,16 +1937,15 @@ export default function PedidoBalcaoModal({
                       ))}
                     </Box>
                   ) : (
-                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 1.4 }}>
+                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 176px), 1fr))", gap: 1.4 }}>
                       {produtosFiltradosBalcao.map((p) => (
-                        <Card key={getProdutoId(p)} sx={{ borderRadius: 3, overflow: "hidden" }} variant="outlined">
-                          <CardActionArea onClick={() => abrirConfigProduto(p)} sx={{ height: "100%" }}>
-                            <Box sx={{ p: 1.2 }}>
-                              <Box sx={{ borderRadius: 2.2, overflow: "hidden", height: 128, mb: 1 }}>
-                                <SmartThumb src={getProdutoImagem(p)} alt={getProdutoNome(p)} size={128} rounded={18} restauranteLogo={restauranteLogo} watermark preferCircularOnFallback />
-                              </Box>
+                        <Card key={getProdutoId(p)} sx={{ borderRadius: 3, overflow: "hidden", borderColor: "#dce6e9", "&:hover": { borderColor: "#087246" } }} variant="outlined">
+                          <CardActionArea aria-label={`Adicionar ${getProdutoNome(p)}`} onClick={() => abrirConfigProduto(p)}
+                            sx={{ height: "100%", display: "flex", alignItems: "stretch", flexDirection: "column", p: 1 }}>
+                              <SmartThumb restauranteId={restauranteId} src={getProdutoImagem(p)} alt={getProdutoNome(p)} />
+                              <Box sx={{ px: 0.5, pt: 1, pb: 0.5, flex: 1 }}>
 
-                              <Typography fontWeight={950} sx={{ color: "#0f172a" }} noWrap title={getProdutoNome(p)}>
+                              <Typography fontWeight={800} sx={{ color: "#073259", lineHeight: 1.25, overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }} title={getProdutoNome(p)}>
                                 {getProdutoNome(p)}
                               </Typography>
 
@@ -2058,18 +1954,16 @@ export default function PedidoBalcaoModal({
                               </Typography>
 
                               {getProdutoDescricao(p) ? (
-                                <Typography variant="caption" sx={{ color: "#94a3b8", display: "block", mt: 0.4 }} noWrap title={getProdutoDescricao(p)}>
+                                <Typography variant="caption" sx={{ color: "#506579", display: "block", mt: 0.4 }} noWrap title={getProdutoDescricao(p)}>
                                   {getProdutoDescricao(p)}
                                 </Typography>
-                              ) : (
-                                <Typography variant="caption" sx={{ color: "#94a3b8", display: "block", mt: 0.4 }}>
-                                  —
-                                </Typography>
-                              )}
-
-                              <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mt: 1 }}>
-                                <Chip size="small" label={formatBRL(getProdutoPrecoBase(p))} sx={{ fontWeight: 950, borderRadius: 999, bgcolor: "rgba(2,6,23,0.06)" }} />
-                                <Chip size="small" label="Adicionar" color="primary" sx={{ fontWeight: 950, borderRadius: 999 }} />
+                              ) : null}
+                            </Box>
+                            <Box sx={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", alignItems: "center", gap: 0.75, pt: 0.75, px: 0.5, borderTop: "1px solid #e4ecee" }}>
+                              <Typography fontWeight={800} sx={{ color: "#087246", whiteSpace: "nowrap" }}>{formatBRL(getProdutoPrecoBase(p))}</Typography>
+                              <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.35, bgcolor: "#087246", color: "#fff", borderRadius: 1.25, px: 0.75, py: 0.4, fontSize: "0.75rem", fontWeight: 700 }}>
+                                <AddIcon sx={{ fontSize: 15 }} />
+                                Adicionar
                               </Box>
                             </Box>
                           </CardActionArea>
@@ -2136,7 +2030,7 @@ export default function PedidoBalcaoModal({
                         return (
                           <Paper key={`${it.nome}-${idx}`} variant="outlined" sx={{ borderRadius: 3, p: 1.2 }}>
                             <Box sx={{ display: "flex", gap: 1.2, alignItems: "flex-start" }}>
-                              <SmartThumb src={it.imagem} alt={it.nome} size={54} rounded={14} restauranteLogo={restauranteLogo} watermark preferCircularOnFallback />
+                              <SmartThumb restauranteId={restauranteId} src={it.imagem} alt={it.nome} width={54} height={54} />
 
                               <Box sx={{ flex: 1, minWidth: 0 }}>
                                 <Typography fontWeight={950} sx={{ color: "#0f172a" }} noWrap title={it.nome}>
@@ -2185,13 +2079,13 @@ export default function PedidoBalcaoModal({
             </Box>
 
             {/* RIGHT */}
-            <Box sx={{ p: 2, minWidth: 0, bgcolor: "rgba(2,6,23,0.02)" }}>
-              <Paper elevation={0} variant="outlined" sx={{ borderRadius: 3, p: 1.6, mb: 1.4, bgcolor: "rgba(255,255,255,0.85)" }}>
-                <Typography fontWeight={950} sx={{ mb: 1 }}>
+            <Box sx={{ p: 2, minWidth: 0, bgcolor: "#edf3f6" }}>
+              <Paper elevation={0} variant="outlined" sx={{ borderRadius: 3, p: 1.6, mb: 1.4, borderColor: "#dce6e9" }}>
+                <Typography component="h3" variant="subtitle1" fontWeight={800} sx={{ mb: 1, color: "#073259" }}>
                   Cliente
                 </Typography>
 
-                <Stack spacing={1.2}>
+                <Stack spacing={1.2} sx={{ "& .MuiInputBase-input": { py: 1.05 } }}>
                   <TextField label="Nome" value={balcaoNomeCliente} onChange={(e) => setBalcaoNomeCliente(e.target.value)} fullWidth />
 
                   <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
@@ -2201,7 +2095,9 @@ export default function PedidoBalcaoModal({
                       onChange={(e) => setBalcaoTelefone(maskPhoneBR(e.target.value))}
                       fullWidth
                       inputProps={{ inputMode: "numeric" }}
-                      helperText="Ex.: (81) 99999-9999"
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !balcaoBuscandoCliente) void buscarCliente();
+                      }}
                     />
 
                     <Button
@@ -2226,42 +2122,22 @@ export default function PedidoBalcaoModal({
                 </Stack>
               </Paper>
 
-              <Paper elevation={0} variant="outlined" sx={{ borderRadius: 3, p: 1.6, mb: 1.4, bgcolor: "rgba(255,255,255,0.85)" }}>
-                <Typography fontWeight={950} sx={{ mb: 1 }}>
-                  Resumo
+              <Paper elevation={0} variant="outlined" sx={{ borderRadius: 3, p: 1.6, borderColor: "#dce6e9" }}>
+                <Typography component="h3" variant="subtitle1" fontWeight={800} sx={{ mb: 1, color: "#073259" }}>
+                  Comanda
                 </Typography>
 
                 <Stack spacing={1}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Typography variant="body2" color="text.secondary">
-                      Itens válidos
-                    </Typography>
-                    <Chip size="small" label={(validarItens() || []).length} sx={{ borderRadius: 999, fontWeight: 950, bgcolor: "rgba(2,6,23,0.06)" }} />
-                  </Stack>
-
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Typography variant="body2" color="text.secondary">
-                      Total
-                    </Typography>
-                    <Typography fontWeight={950} sx={{ color: "#0f172a" }}>
-                      {formatBRL(totalBalcao)}
-                    </Typography>
-                  </Stack>
-
-                  <Divider />
-
                   <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
                     <Button
                       fullWidth
                       variant="outlined"
-                      startIcon={<AddIcon />}
-                      onClick={() => {
-                        setBalcaoTab(0);
-                        notify("Selecione um produto no catálogo.", "info");
-                      }}
+                      startIcon={<ReceiptLongIcon />}
+                      onClick={() => setBalcaoTab(1)}
+                      disabled={balcaoTab === 1}
                       sx={{ fontWeight: 950 }}
                     >
-                      Adicionar item
+                      Ver comanda
                     </Button>
 
                     <Button fullWidth variant="outlined" startIcon={<ReceiptLongIcon />} onClick={addItemManualBalcao} sx={{ fontWeight: 950 }}>
@@ -2273,7 +2149,7 @@ export default function PedidoBalcaoModal({
                     <Button
                       fullWidth
                       variant="outlined"
-                      startIcon={<SaveIconShim />}
+                      startIcon={<SaveOutlinedIcon />}
                       onClick={handleSalvarPedidoBalcao}
                       disabled={balcaoSaving}
                       sx={{ fontWeight: 950 }}
@@ -2294,21 +2170,6 @@ export default function PedidoBalcaoModal({
                     </Button>
                   </Stack>
 
-                  <Button
-                    variant="contained"
-                    startIcon={<PaymentsIcon />}
-                    onClick={abrirPagamento}
-                    disabled={balcaoSaving || (validarItens() || []).length === 0}
-                    sx={{
-                      fontWeight: 950,
-                      borderRadius: 2.5,
-                      background: "linear-gradient(90deg,#ff4b8b,#ff7a3d)",
-                      "&:hover": { opacity: 0.92, background: "linear-gradient(90deg,#ff4b8b,#ff7a3d)" },
-                    }}
-                  >
-                    Pagamento (parcial/total)
-                  </Button>
-
                   {!!balcaoPedidoServidor?._id && (
                     <Alert severity="info" sx={{ mt: 1 }}>
                       Pedido balcão no servidor: <b>#{pedidoCode(balcaoPedidoServidor)}</b>
@@ -2317,31 +2178,22 @@ export default function PedidoBalcaoModal({
                 </Stack>
               </Paper>
 
-              <Paper elevation={0} variant="outlined" sx={{ borderRadius: 3, p: 1.6, bgcolor: "rgba(255,255,255,0.85)" }}>
-                <Typography fontWeight={950} sx={{ mb: 1 }}>
-                  Dicas rápidas
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: "block", lineHeight: 1.55 }}>
-                  • Se o cliente já existe, use <b>Buscar</b> pelo telefone para preencher endereço.
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: "block", lineHeight: 1.55 }}>
-                  • Você pode fazer <b>pagamento parcial</b> (ex.: entrada) e depois finalizar.
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: "block", lineHeight: 1.55 }}>
-                  • Ao quitar, o pedido é enviado para <b>produção</b>.
-                </Typography>
-              </Paper>
             </Box>
           </Box>
         </DialogContent>
 
-        <DialogActions sx={{ p: 2, display: "flex", justifyContent: "space-between" }}>
-          <Button variant="outlined" onClick={closeModal} disabled={balcaoSaving}>
-            Fechar
-          </Button>
+        <DialogActions sx={{ px: 2, py: 1.25, justifyContent: "space-between", gap: 1, flexWrap: "wrap", borderTop: "1px solid #dce6e9", bgcolor: "#fff" }}>
+          <Box aria-live="polite" sx={{ px: 0.5 }}>
+            <Typography variant="caption" color="text.secondary" display="block">
+              {quantidadeItens} {quantidadeItens === 1 ? "item na comanda" : "itens na comanda"}
+            </Typography>
+            <Typography variant="h6" fontWeight={800} color="#073259" sx={{ lineHeight: 1.25 }}>
+              {formatBRL(totalBalcao)}
+            </Typography>
+          </Box>
 
-          <Box sx={{ display: "flex", gap: 1 }}>
-            <Button variant="outlined" startIcon={<PrintIcon />} onClick={imprimirBalcao} disabled={balcaoSaving || (validarItens() || []).length === 0} sx={{ fontWeight: 950 }}>
+          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+            <Button variant="outlined" startIcon={<PrintIcon />} onClick={imprimirBalcao} disabled={!podePagar} sx={{ fontWeight: 800 }}>
               Imprimir
             </Button>
 
@@ -2349,12 +2201,13 @@ export default function PedidoBalcaoModal({
               variant="contained"
               startIcon={<PaymentsIcon />}
               onClick={abrirPagamento}
-              disabled={balcaoSaving || (validarItens() || []).length === 0}
+              disabled={!podePagar}
               sx={{
-                fontWeight: 950,
+                fontWeight: 800,
                 borderRadius: 2.5,
-                background: "linear-gradient(90deg,#ff4b8b,#ff7a3d)",
-                "&:hover": { opacity: 0.92, background: "linear-gradient(90deg,#ff4b8b,#ff7a3d)" },
+                px: 2.5,
+                bgcolor: "#087246",
+                "&:hover": { bgcolor: "#065d3a" },
               }}
             >
               Pagamento
@@ -2383,13 +2236,13 @@ export default function PedidoBalcaoModal({
 
       {/* modal config produto */}
       <ModalConfigProdutoBalcao
+        restauranteId={restauranteId}
         open={balcaoOpenConfig}
         onClose={() => {
           setBalcaoOpenConfig(false);
           setBalcaoProdutoSelecionado(null);
         }}
         produto={balcaoProdutoSelecionado}
-        restauranteLogo={restauranteLogo}
         onConfirm={(item) => {
           adicionarItemConfiguradoNoBalcao(item);
           setBalcaoOpenConfig(false);

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo } from "react";
 import { Box, Button, Dialog, Typography } from "@mui/material";
 
 const AUTO_CLOSE_MS = 15_000;
-const COLORS = ["#ff3b8a", "#ff9b2d", "#7c3aed", "#22c55e", "#38bdf8", "#fde047"];
+const COLORS = ["#087246", "#073259", "#7c3aed", "#22c55e", "#38bdf8", "#fde047"];
 
 export default function OrderMilestoneCelebration({ milestone, open, onClose }) {
   const confetti = useMemo(() => Array.from({ length: 54 }, (_, index) => ({
@@ -85,7 +85,7 @@ export default function OrderMilestoneCelebration({ milestone, open, onClose }) 
             to: { opacity: 1, transform: "translateY(0) scale(1)" },
           },
           "@keyframes movyoGlow": {
-            "0%, 100%": { boxShadow: "0 28px 80px rgba(255,59,138,.42), 0 0 0 1px rgba(255,255,255,.34) inset" },
+            "0%, 100%": { boxShadow: "0 28px 80px rgba(8,114,70,.42), 0 0 0 1px rgba(255,255,255,.34) inset" },
             "50%": { boxShadow: "0 34px 100px rgba(255,183,3,.55), 0 0 44px rgba(255,255,255,.22) inset" },
           },
           animation: "movyoMilestoneEnter .55s cubic-bezier(.2,.85,.25,1.25), movyoGlow 2s ease-in-out infinite",

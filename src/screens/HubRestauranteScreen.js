@@ -204,7 +204,7 @@ function Card({ title, icon, children, action, subtitle }) {
     <View style={styles.card}>
       <View style={styles.cardHeader}>
         <View style={styles.cardTitleWrap}>
-          <View style={styles.iconBubble}><Ionicons name={icon} size={18} color="#ff3b8a" /></View>
+          <View style={styles.iconBubble}><Ionicons name={icon} size={18} color="#087246" /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.cardTitle}>{title}</Text>
             {subtitle ? <Text style={styles.cardSubtitle}>{subtitle}</Text> : null}
@@ -834,7 +834,7 @@ export default function HubRestauranteScreen({ onLogout }) {
   const fecharCaixa = async () => {
     if (fechamentoExigePin && !String(caixaForm.pin || "").trim()) return Alert.alert("PIN obrigatório", "Informe o PIN do operador que abriu o caixa.");
     await runAction("Fechando caixa...", async () => {
-      await api.post(`/api/caixa/${restauranteId}/fechar`, { pin: caixaForm.pin, saldoFinalInformado: Number(onlyNumber(caixaForm.saldoFinalInformado)), observacaoFechamento: caixaForm.observacao, fechadoPor: "Movyo Hub" });
+      await api.post(`/api/caixa/${restauranteId}/fechar`, { pin: caixaForm.pin, saldoFinalInformado: Number(onlyNumber(caixaForm.saldoFinalInformado)), observacaoFechamento: caixaForm.observacao, fechadoPor: "MV Sistemas Hub" });
       setCaixaForm((p) => ({ ...p, pin: "", saldoFinalInformado: "0", observacao: "" }));
       await load({ silent: true });
     }).catch((e) => Alert.alert("Erro", e?.response?.data?.message || e?.response?.data?.mensagem || e.message));
@@ -1074,10 +1074,10 @@ export default function HubRestauranteScreen({ onLogout }) {
 
   if (loading && !restauranteId) {
     return (
-      <LinearGradient colors={["#111827", "#251329", "#ff3b8a"]} style={styles.center}>
+      <LinearGradient colors={["#111827", "#0C334E", "#087246"]} style={styles.center}>
         <View style={styles.loadingLogo}><Text style={styles.loadingLogoText}>M</Text></View>
         <ActivityIndicator size="large" color="#fff" />
-        <Text style={[styles.loading, { color: "#fff" }]}>Carregando Movyo Hub...</Text>
+        <Text style={[styles.loading, { color: "#fff" }]}>Carregando MV Sistemas Hub...</Text>
       </LinearGradient>
     );
   }
@@ -1088,19 +1088,19 @@ export default function HubRestauranteScreen({ onLogout }) {
       <SafeAreaView style={styles.page} edges={["top"]}>
         {actionLabel || refreshing ? (
           <View style={styles.inlineLoader}>
-            <ActivityIndicator size="small" color="#ff3b8a" />
+            <ActivityIndicator size="small" color="#087246" />
             <Text style={styles.inlineLoaderText}>{actionLabel || "Sincronizando dados..."}</Text>
           </View>
         ) : null}
 
-        <LinearGradient colors={["#111827", "#251329", "#ff3b8a"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+        <LinearGradient colors={["#111827", "#0C334E", "#087246"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
           <View style={[styles.heroTop, isTablet && styles.heroTopTablet]}>
             <View style={styles.brandLine}>
               <View style={styles.heroMark}><Text style={styles.heroMarkText}>M</Text></View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.kicker}>MOVYO HUB</Text>
+                <Text style={styles.kicker}>MV Sistemas Hub</Text>
                 <Text style={styles.logo} numberOfLines={1}>{rest?.nome || "Restaurante"}</Text>
-                <Text style={styles.sub}>{rest?.plano || "Plano Movyo"} • gestão mobile</Text>
+                <Text style={styles.sub}>{rest?.plano || "Plano MV Sistemas"} • gestão mobile</Text>
               </View>
             </View>
             <Pressable onPress={logout} style={({ pressed }) => [styles.logout, pressed && styles.pressed]} accessibilityLabel="Sair da conta">
@@ -1120,7 +1120,7 @@ export default function HubRestauranteScreen({ onLogout }) {
           contentContainerStyle={[styles.contentContainer, { paddingBottom: 112 + Math.max(insets.bottom, 8) }, isTablet && styles.contentContainerTablet]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load({ silent: true })} tintColor="#ff3b8a" colors={["#ff3b8a"]} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load({ silent: true })} tintColor="#087246" colors={["#087246"]} />}
         >
           <View style={styles.sectionHeader}>
             <View style={{ flex: 1 }}>
@@ -1129,7 +1129,7 @@ export default function HubRestauranteScreen({ onLogout }) {
               <Text style={styles.syncText}>Atualizado {lastSyncAt ? formatDateTimeBR(lastSyncAt) : "agora"}</Text>
             </View>
             <Pressable onPress={() => load({ silent: true })} style={({ pressed }) => [styles.refreshButton, pressed && styles.pressed]} accessibilityLabel="Atualizar dados">
-              <Ionicons name="refresh-outline" size={19} color="#ff3b8a" />
+              <Ionicons name="refresh-outline" size={19} color="#087246" />
             </Pressable>
           </View>
 
@@ -1278,7 +1278,7 @@ function FinancialOverview({ report }) {
         <View style={styles.paymentGrid}>
           {payments.map(([label, value, icon]) => (
             <View key={label} style={styles.paymentItem}>
-              <View style={styles.paymentIcon}><Ionicons name={icon} size={16} color="#ff3b8a" /></View>
+              <View style={styles.paymentIcon}><Ionicons name={icon} size={16} color="#087246" /></View>
               <View style={{ flex: 1 }}><Text style={styles.paymentLabel}>{label}</Text><Text style={styles.paymentValue}>{moeda(value)}</Text></View>
             </View>
           ))}
@@ -1320,7 +1320,7 @@ function OperationalOverview({ status, counts }) {
 function DashboardTile({ label, subtitle, icon, attention = false, onPress }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.dashboardTile, attention && styles.dashboardTileAttention, pressed && styles.pressed]}>
-      <View style={[styles.dashboardTileIcon, attention && styles.dashboardTileIconAttention]}><Ionicons name={icon} size={22} color={attention ? "#fff" : "#ff3b8a"} /></View>
+      <View style={[styles.dashboardTileIcon, attention && styles.dashboardTileIconAttention]}><Ionicons name={icon} size={22} color={attention ? "#fff" : "#087246"} /></View>
       <Text style={styles.dashboardTileTitle}>{label}</Text>
       <Text style={styles.dashboardTileSubtitle}>{subtitle}</Text>
       <Ionicons name="chevron-forward-outline" size={16} color="#94a3b8" style={styles.dashboardTileArrow} />
@@ -1384,7 +1384,7 @@ function OrdersHubView({ title, subtitle, pedidos = [], onStatusChange, aReceber
 }
 
 function ReportSummaryCard({ label, value, icon, accent = false }) {
-  return <View style={[styles.reportSummaryCard, accent && styles.reportSummaryCardAccent]}><Ionicons name={icon} size={18} color={accent ? "#fff" : "#ff3b8a"} /><Text style={[styles.reportSummaryLabel, accent && styles.reportSummaryLabelAccent]}>{label}</Text><Text style={[styles.reportSummaryValue, accent && styles.reportSummaryValueAccent]}>{value}</Text></View>;
+  return <View style={[styles.reportSummaryCard, accent && styles.reportSummaryCardAccent]}><Ionicons name={icon} size={18} color={accent ? "#fff" : "#087246"} /><Text style={[styles.reportSummaryLabel, accent && styles.reportSummaryLabelAccent]}>{label}</Text><Text style={[styles.reportSummaryValue, accent && styles.reportSummaryValueAccent]}>{value}</Text></View>;
 }
 
 function ReportsView({ filter, setFilter, data, loading, error, onLoad }) {
@@ -1414,14 +1414,14 @@ function ReportsView({ filter, setFilter, data, loading, error, onLoad }) {
       <Card title="Formas de pagamento" icon="card-outline" subtitle="Composição do faturamento confirmado no período.">
         <View style={styles.paymentGrid}>
           {[['Dinheiro',r.dinheiro,'cash-outline'],['Pix',r.pix,'qr-code-outline'],['Crédito',r.credito,'card-outline'],['Débito',r.debito,'card-outline'],['Online',r.online,'globe-outline'],['Outros',r.outros,'ellipsis-horizontal-outline']].map(([label,value,icon]) => (
-            <View key={label} style={styles.paymentItem}><View style={styles.paymentIcon}><Ionicons name={icon} size={16} color="#ff3b8a" /></View><View style={{flex:1}}><Text style={styles.paymentLabel}>{label}</Text><Text style={styles.paymentValue}>{moeda(value)}</Text></View></View>
+            <View key={label} style={styles.paymentItem}><View style={styles.paymentIcon}><Ionicons name={icon} size={16} color="#087246" /></View><View style={{flex:1}}><Text style={styles.paymentLabel}>{label}</Text><Text style={styles.paymentValue}>{moeda(value)}</Text></View></View>
           ))}
         </View>
         {(Number(r.sangrias || 0) > 0 || Number(r.suprimentos || 0) > 0) ? <View style={styles.cashMovementRow}><Text style={styles.cashMovementText}>Suprimentos: {moeda(r.suprimentos)}</Text><Text style={[styles.cashMovementText,{color:'#be123c'}]}>Sangrias: {moeda(r.sangrias)}</Text></View> : null}
       </Card>
 
       <Card title="Detalhamento" icon="list-outline" subtitle={`${data?.linhas?.length || 0} agrupamento(s) no período.`}>
-        {loading ? <ActivityIndicator color="#ff3b8a" /> : data?.linhas?.length ? data.linhas.map((line) => (
+        {loading ? <ActivityIndicator color="#087246" /> : data?.linhas?.length ? data.linhas.map((line) => (
           <View key={line.chave || line.label} style={styles.reportLine}>
             <View style={{flex:1}}><Text style={styles.reportLineTitle}>{line.label || line.chave}</Text><Text style={styles.reportLineMeta}>{Number(line.pedidos || 0)} pedido(s) • {Number(line.caixas || 0)} caixa(s)</Text></View>
             <Text style={styles.reportLineValue}>{moeda(line.totalVendas)}</Text>
@@ -1451,11 +1451,11 @@ function MoreMenuModal({ visible, onClose, items, activeKey, onSelect }) {
       <Pressable style={styles.modalOverlay} onPress={onClose}>
         <Pressable style={styles.moreSheet} onPress={() => {}}>
           <View style={styles.sheetHandle} />
-          <View style={styles.sheetHeader}><View><Text style={styles.sheetKicker}>MOVYO HUB</Text><Text style={styles.sheetTitle}>Mais funcionalidades</Text></View><Pressable onPress={onClose} style={styles.sheetClose}><Ionicons name="close-outline" size={22} color="#334155" /></Pressable></View>
+          <View style={styles.sheetHeader}><View><Text style={styles.sheetKicker}>MV Sistemas Hub</Text><Text style={styles.sheetTitle}>Mais funcionalidades</Text></View><Pressable onPress={onClose} style={styles.sheetClose}><Ionicons name="close-outline" size={22} color="#334155" /></Pressable></View>
           <View style={styles.moreGrid}>
             {items.map((item) => {
               const active = item.key === activeKey;
-              return <Pressable key={item.key} onPress={() => onSelect(item.key)} style={({pressed}) => [styles.moreItem, active && styles.moreItemActive, pressed && styles.pressed]}><View style={[styles.moreItemIcon, active && styles.moreItemIconActive]}><Ionicons name={item.icon} size={23} color={active ? "#fff" : "#ff3b8a"} /></View><Text style={[styles.moreItemText, active && styles.moreItemTextActive]}>{item.label}</Text></Pressable>;
+              return <Pressable key={item.key} onPress={() => onSelect(item.key)} style={({pressed}) => [styles.moreItem, active && styles.moreItemActive, pressed && styles.pressed]}><View style={[styles.moreItemIcon, active && styles.moreItemIconActive]}><Ionicons name={item.icon} size={23} color={active ? "#fff" : "#087246"} /></View><Text style={[styles.moreItemText, active && styles.moreItemTextActive]}>{item.label}</Text></Pressable>;
             })}
           </View>
         </Pressable>
@@ -1487,14 +1487,14 @@ function OperadoresCaixaView({ operadorForm, setOperadorForm, operadorEditandoId
       <Button title={operadorEditandoId ? "Salvar operador" : "Cadastrar operador"} icon="save-outline" onPress={salvarOperador} />
     </Card>
     <Card title="Operadores cadastrados" icon="people-outline" subtitle={`${operadores.length} operador(es) no caixa`}>
-      {operadores.length ? operadores.map((op) => <View key={getId(op)} style={styles.entityCard}><View style={styles.entityIcon}><Ionicons name="person-circle-outline" size={20} color="#ff3b8a" /></View><View style={{ flex: 1 }}><Text style={styles.categoryName}>{op.nome}</Text><Text style={styles.categoryMeta}>{op.apelido || "Sem apelido"} • {op.ativo === false ? "Inativo" : "Ativo"} {String(op.pin || "").trim() ? "• com PIN" : ""}</Text></View><View style={styles.entityActions}><MiniButton title="Editar" icon="create-outline" onPress={() => iniciarEdicaoOperador(op)} /><MiniButton title={op.ativo === false ? "Ativar" : "Inativar"} danger={op.ativo !== false} icon="power-outline" onPress={() => alternarOperador(op)} /></View></View>) : <EmptyState icon="people-outline" text="Nenhum operador cadastrado." />}
+      {operadores.length ? operadores.map((op) => <View key={getId(op)} style={styles.entityCard}><View style={styles.entityIcon}><Ionicons name="person-circle-outline" size={20} color="#087246" /></View><View style={{ flex: 1 }}><Text style={styles.categoryName}>{op.nome}</Text><Text style={styles.categoryMeta}>{op.apelido || "Sem apelido"} • {op.ativo === false ? "Inativo" : "Ativo"} {String(op.pin || "").trim() ? "• com PIN" : ""}</Text></View><View style={styles.entityActions}><MiniButton title="Editar" icon="create-outline" onPress={() => iniciarEdicaoOperador(op)} /><MiniButton title={op.ativo === false ? "Ativar" : "Inativar"} danger={op.ativo !== false} icon="power-outline" onPress={() => alternarOperador(op)} /></View></View>) : <EmptyState icon="people-outline" text="Nenhum operador cadastrado." />}
     </Card>
   </>;
 }
 
 function MesasHubList({ mesas, onDelete }) {
   return <Card title="Mesas cadastradas" icon="list-outline" subtitle="No Hub-Restaurante, mesas possuem apenas opção de excluir.">
-    {mesas.length ? mesas.map((m) => <View key={getId(m)} style={styles.entityCard}><View style={styles.entityIcon}><Ionicons name="restaurant-outline" size={20} color="#ff3b8a" /></View><View style={{ flex: 1 }}><Text style={styles.categoryName}>Mesa {m.numero || m.mesaNumero || getId(m)?.slice(-4)}</Text><Text style={styles.categoryMeta}>{m.status || "livre"}</Text></View><MiniButton title="Excluir" danger icon="trash-outline" onPress={() => onDelete(m)} /></View>) : <EmptyState icon="restaurant-outline" text="Nenhuma mesa cadastrada." />}
+    {mesas.length ? mesas.map((m) => <View key={getId(m)} style={styles.entityCard}><View style={styles.entityIcon}><Ionicons name="restaurant-outline" size={20} color="#087246" /></View><View style={{ flex: 1 }}><Text style={styles.categoryName}>Mesa {m.numero || m.mesaNumero || getId(m)?.slice(-4)}</Text><Text style={styles.categoryMeta}>{m.status || "livre"}</Text></View><MiniButton title="Excluir" danger icon="trash-outline" onPress={() => onDelete(m)} /></View>) : <EmptyState icon="restaurant-outline" text="Nenhuma mesa cadastrada." />}
   </Card>;
 }
 
@@ -1513,7 +1513,7 @@ function GarconsHubView({ garcomForm, setGarcomForm, garcomEditandoId, setPermGa
       <Button title={garcomEditandoId ? "Salvar garçom" : "Criar garçom"} icon="person-add-outline" onPress={criarGarcom} disabled={garcomLimitReached || !!actionLabel} />
     </Card>
     <Card title="Garçons cadastrados" icon="people-outline" subtitle={`${garcons.length} garçom(ns)`}>
-      {garcons.length ? garcons.map((g) => <View key={getId(g)} style={styles.entityCard}><View style={styles.entityIcon}><Ionicons name="person-outline" size={20} color="#ff3b8a" /></View><View style={{ flex: 1 }}><Text style={styles.categoryName}>{g.nome || g.name || "Garçom"}</Text><Text style={styles.categoryMeta}>{g.telefone || "sem telefone"} • {g.ativo === false ? "inativo" : "ativo"}</Text><View style={styles.badgeRow}>{Object.entries(normalizePerms(g.permissoes)).filter(([,v]) => v).slice(0,4).map(([k]) => <Pill key={k} active>{k}</Pill>)}</View></View><View style={styles.entityActions}><MiniButton title="Editar" icon="create-outline" onPress={() => iniciarEdicaoGarcom(g)} /><MiniButton title={g.ativo === false ? "Ativar" : "Inativar"} icon="power-outline" onPress={() => alternarGarcom(g)} /><MiniButton title="Remover" danger icon="trash-outline" onPress={() => removerGarcom(g)} /></View></View>) : <EmptyState icon="people-outline" text="Nenhum garçom cadastrado." />}
+      {garcons.length ? garcons.map((g) => <View key={getId(g)} style={styles.entityCard}><View style={styles.entityIcon}><Ionicons name="person-outline" size={20} color="#087246" /></View><View style={{ flex: 1 }}><Text style={styles.categoryName}>{g.nome || g.name || "Garçom"}</Text><Text style={styles.categoryMeta}>{g.telefone || "sem telefone"} • {g.ativo === false ? "inativo" : "ativo"}</Text><View style={styles.badgeRow}>{Object.entries(normalizePerms(g.permissoes)).filter(([,v]) => v).slice(0,4).map(([k]) => <Pill key={k} active>{k}</Pill>)}</View></View><View style={styles.entityActions}><MiniButton title="Editar" icon="create-outline" onPress={() => iniciarEdicaoGarcom(g)} /><MiniButton title={g.ativo === false ? "Ativar" : "Inativar"} icon="power-outline" onPress={() => alternarGarcom(g)} /><MiniButton title="Remover" danger icon="trash-outline" onPress={() => removerGarcom(g)} /></View></View>) : <EmptyState icon="people-outline" text="Nenhum garçom cadastrado." />}
     </Card>
   </>;
 }
@@ -1531,7 +1531,7 @@ function MercadoPagoHubView({ rest, mpLoading, conectar, atualizar, desconectar,
 function WhatsAppBotHubView({ status, qrImageUrl, loading, conectar, mostrarQr, atualizar, desconectar, resetar }) {
   const conectado = !!status?.conectado;
   const ligado = !!status?.ligado;
-  return <Card title="WhatsApp Bot" icon="logo-whatsapp" subtitle="Conecte a instância do restaurante. Se já estiver conectada pelo Desktop Movyo, o Hub apenas informa o status.">
+  return <Card title="WhatsApp Bot" icon="logo-whatsapp" subtitle="Conecte a instância do restaurante. Se já estiver conectada pelo MV Sistemas Desktop, o Hub apenas informa o status.">
     <View style={styles.statusLine}>
       <Pill active={conectado} danger={!conectado && !ligado}>{conectado ? "Conectado" : ligado ? "Aguardando conexão" : "Desligado"}</Pill>
       <Text style={styles.text}>Status: {status?.estado || "desconhecido"}</Text>
@@ -1558,7 +1558,7 @@ function WhatsAppBotHubView({ status, qrImageUrl, loading, conectar, mostrarQr, 
 }
 
 function Metric({ label, value, icon, tone = "pink" }) {
-  const tones = { pink: ["#fff1f2", "#ff3b8a"], orange: ["#fff7ed", "#ea580c"], purple: ["#faf5ff", "#9333ea"], green: ["#ecfdf5", "#16a34a"] };
+  const tones = { pink: ["#fff1f2", "#087246"], orange: ["#fff7ed", "#ea580c"], purple: ["#faf5ff", "#9333ea"], green: ["#ecfdf5", "#16a34a"] };
   const [bg, color] = tones[tone] || tones.pink;
   return <View style={styles.metric}><View style={[styles.metricIcon, { backgroundColor: bg }]}><Ionicons name={icon} size={18} color={color} /></View><Text style={styles.metricLabel}>{label}</Text><Text style={styles.metricValue} numberOfLines={1}>{value}</Text></View>;
 }
@@ -1636,7 +1636,7 @@ function LicenseStatusCard({ info }) {
         <Ionicons name={info?.icon || "shield-checkmark-outline"} size={24} color={p.icon} />
       </View>
       <View style={styles.licenseContent}>
-        <Text style={[styles.licenseKicker, { color: p.title }]}>LICENÇA MOVYO</Text>
+        <Text style={[styles.licenseKicker, { color: p.title }]}>LICENÇA MV Sistemas</Text>
         <Text style={[styles.licenseTitle, { color: p.title }]}>{info?.title || "Status da licença"}</Text>
         <Text style={styles.licenseSubtitle}>{info?.subtitle || "Acompanhe o vencimento da licença do restaurante."}</Text>
         {billing?.valorPlano > 0 ? (
@@ -1645,7 +1645,7 @@ function LicenseStatusCard({ info }) {
             {descontoPct > 0 ? <Text style={[styles.licenseTitle, { color: "#16a34a", fontSize: 15 }]}>Desconto especial de {descontoPct}%: economia de {moeda(billing.descontoValor)} neste mes.</Text> : null}
             <Text style={[styles.licenseSubtitle, { fontWeight: "900" }]}>Total para renovar: {moeda(billing.valorFinal)}</Text>
             {mostrarPix ? (
-              <Pressable onPress={gerarPix} disabled={pixLoading} style={({ pressed }) => [{ marginTop: 8, alignSelf: "flex-start", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: "#ff3b8a", opacity: pressed || pixLoading ? 0.72 : 1, flexDirection: "row", alignItems: "center", gap: 8 }]}>
+              <Pressable onPress={gerarPix} disabled={pixLoading} style={({ pressed }) => [{ marginTop: 8, alignSelf: "flex-start", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: "#087246", opacity: pressed || pixLoading ? 0.72 : 1, flexDirection: "row", alignItems: "center", gap: 8 }]}>
                 {pixLoading ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="qr-code-outline" size={17} color="#fff" />}
                 <Text style={{ color: "#fff", fontWeight: "900" }}>{cobranca?.qrCode ? "Pix gerado" : "Gerar Pix"}</Text>
               </Pressable>
@@ -1667,7 +1667,7 @@ function CategoriasView(props) {
   const { categoriaForm, setCategoriaForm, setCategoriaTipo, tipoExtraForm, setTipoExtraForm, tipoExtraItem, setTipoExtraItem, adicionarItemAoTipoExtra, adicionarTipoExtraCategoria, removerTipoExtraCategoria, salvarCategoria, limparCategoria, categoriaEditandoId, categorias, categoriasFiltradas, categoriaBusca, setCategoriaBusca, iniciarEdicaoCategoria, deletarCategoria } = props;
   return <>
     <Card title={categoriaEditandoId ? "Editar categoria" : "Cadastrar categoria"} icon="albums-outline" subtitle="Configure categorias simples ou pizza; sabores e cálculo ficam no produto." action={(categoriaEditandoId || categoriaForm.nome) ? <MiniButton title="Limpar" icon="close-outline" onPress={limparCategoria} /> : null}>
-      <View style={styles.formHero}><Ionicons name="sparkles-outline" size={20} color="#ff3b8a" /><Text style={styles.formHeroText}>Use categorias para liberar bordas, adicionais e grupos extras. Quantidade de sabores e cálculo de pizza são definidos no item.</Text></View>
+      <View style={styles.formHero}><Ionicons name="sparkles-outline" size={20} color="#087246" /><Text style={styles.formHeroText}>Use categorias para liberar bordas, adicionais e grupos extras. Quantidade de sabores e cálculo de pizza são definidos no item.</Text></View>
       <Field label="Nome da categoria" value={categoriaForm.nome} onChangeText={(v) => setCategoriaForm({ ...categoriaForm, nome: v })} />
       <Text style={styles.label}>Tipo da categoria</Text>
       <View style={styles.chipRow}>
@@ -1759,7 +1759,7 @@ function GrupoExtraProduto({ tipo, items, temp, setTemp, onAdd, onRemove }) {
 
 function CategoryItem({ cat, onEdit, onDelete }) {
   const tipo = cat.tipoCategoria === TIPO_CATEGORIA.SIMPLES ? "simples" : (cat.permiteSabores || cat.pizzaMultisabor || cat.tipoCategoria === "pizza" ? "pizza" : "simples");
-  return <View style={styles.entityCard}><View style={styles.entityIcon}><Ionicons name={tipo.includes("pizza") ? "pizza-outline" : "albums-outline"} size={20} color="#ff3b8a" /></View><View style={{ flex: 1 }}><Text style={styles.categoryName}>{cat.nome}</Text><Text style={styles.categoryMeta}>{cat.ativa === false ? "Inativa" : "Ativa"} • {tipo} • {(cat.tiposExtras || []).length} grupos extras</Text></View><View style={styles.entityActions}><MiniButton title="Editar" icon="create-outline" onPress={() => onEdit(cat)} /><MiniButton title="Excluir" danger icon="trash-outline" onPress={() => onDelete(cat)} /></View></View>;
+  return <View style={styles.entityCard}><View style={styles.entityIcon}><Ionicons name={tipo.includes("pizza") ? "pizza-outline" : "albums-outline"} size={20} color="#087246" /></View><View style={{ flex: 1 }}><Text style={styles.categoryName}>{cat.nome}</Text><Text style={styles.categoryMeta}>{cat.ativa === false ? "Inativa" : "Ativa"} • {tipo} • {(cat.tiposExtras || []).length} grupos extras</Text></View><View style={styles.entityActions}><MiniButton title="Editar" icon="create-outline" onPress={() => onEdit(cat)} /><MiniButton title="Excluir" danger icon="trash-outline" onPress={() => onDelete(cat)} /></View></View>;
 }
 
 function ProductItem({ prod, categoria, onEdit, onDelete }) {
@@ -1787,10 +1787,10 @@ const styles = StyleSheet.create({
   kicker: { fontSize: 11, color: "#fb7185", fontWeight: "900", letterSpacing: 1.4 },
   logo: { fontSize: 24, fontWeight: "900", color: "#fff", marginTop: 2 },
   sub: { marginTop: 4, color: "#cbd5e1", fontWeight: "700" },
-  logout: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#ff3b8a", alignItems: "center", justifyContent: "center" },
+  logout: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#087246", alignItems: "center", justifyContent: "center" },
   quickScroll: { gap: 8, marginTop: 18, paddingRight: 8 },
   quickAction: { minWidth: 92, minHeight: 58, borderRadius: 18, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", paddingVertical: 8, paddingHorizontal: 10 },
-  quickActionActive: { backgroundColor: "#ff3b8a" },
+  quickActionActive: { backgroundColor: "#087246" },
   quickText: { marginTop: 4, fontSize: 10, fontWeight: "900", color: "#334155" },
   quickTextActive: { color: "#fff" },
   content: { padding: 16 },
@@ -1825,7 +1825,7 @@ const styles = StyleSheet.create({
   inputMultiline: { minHeight: 82, textAlignVertical: "top" },
   searchBox: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 17, backgroundColor: "#f8fafc", paddingHorizontal: 12, marginBottom: 12 },
   searchInput: { flex: 1, minHeight: 44, color: "#0f172a", fontWeight: "800" },
-  button: { marginTop: 8, backgroundColor: "#ff3b8a", borderRadius: 999, paddingVertical: 13, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 7 },
+  button: { marginTop: 8, backgroundColor: "#087246", borderRadius: 999, paddingVertical: 13, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 7 },
   buttonDanger: { backgroundColor: "#ef4444" },
   buttonGhost: { backgroundColor: "#f1f5f9" },
   buttonText: { color: "#fff", fontWeight: "900" },
@@ -1850,7 +1850,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row" },
   chipRow: { flexDirection: "row", gap: 8, flexWrap: "wrap", marginBottom: 10 },
   optionChip: { paddingVertical: 9, paddingHorizontal: 12, borderRadius: 999, backgroundColor: "#f1f5f9", borderWidth: 1, borderColor: "#e2e8f0", flexDirection: "row", alignItems: "center", gap: 5 },
-  optionChipActive: { backgroundColor: "#ff3b8a", borderColor: "#ff3b8a" },
+  optionChipActive: { backgroundColor: "#087246", borderColor: "#087246" },
   optionChipText: { fontSize: 12, fontWeight: "900", color: "#334155" },
   optionChipTextActive: { color: "#fff" },
   infoBox: { backgroundColor: "#f8fafc", borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 16, padding: 12, color: "#475569", fontWeight: "800", marginBottom: 10 },
@@ -1875,13 +1875,13 @@ const styles = StyleSheet.create({
   qrImage: { width: 250, height: 250, borderRadius: 16, backgroundColor: "#fff" },
   grid2: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   tile: { width: "47%", minHeight: 86, borderRadius: 20, backgroundColor: "#f8fafc", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#e2e8f0", padding: 8 },
-  tileAttention: { borderColor: "rgba(255,59,138,0.55)", backgroundColor: "#fff1f2" },
+  tileAttention: { borderColor: "rgba(8,114,70,0.55)", backgroundColor: "#fff1f2" },
   tileText: { marginTop: 6, fontWeight: "900", color: "#334155", textAlign: "center" },
   tileSub: { marginTop: 4, color: "#64748b", fontSize: 11, fontWeight: "800", textAlign: "center" },
   bottomNav: { position: "absolute", left: 10, right: 10, bottom: 10, minHeight: 70, backgroundColor: "#fff", borderRadius: 26, borderWidth: 1, borderColor: "#e2e8f0", flexDirection: "row", alignItems: "center", justifyContent: "space-around", paddingHorizontal: 6, shadowColor: "#0f172a", shadowOpacity: 0.14, shadowRadius: 16, elevation: 8 },
   bottomItem: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 8 },
   bottomText: { fontSize: 8, fontWeight: "900", color: "#94a3b8", marginTop: 3 },
-  bottomTextActive: { color: "#ff3b8a" },
+  bottomTextActive: { color: "#087246" },
   // Layout premium responsivo
   contentContainer: { paddingHorizontal: 16, paddingTop: 16 },
   contentContainerTablet: { width: "100%", maxWidth: 1040, alignSelf: "center", paddingHorizontal: 24 },
@@ -1907,7 +1907,7 @@ const styles = StyleSheet.create({
   financialEyebrow: { color: "#fda4af", fontSize: 10, fontWeight: "900", letterSpacing: 1 },
   financialTotal: { color: "#fff", fontSize: 27, fontWeight: "900", marginTop: 5 },
   financialCaption: { color: "#cbd5e1", fontSize: 11, fontWeight: "700", marginTop: 5 },
-  financialHeroIcon: { width: 52, height: 52, borderRadius: 18, backgroundColor: "#ff3b8a", alignItems: "center", justifyContent: "center" },
+  financialHeroIcon: { width: 52, height: 52, borderRadius: 18, backgroundColor: "#087246", alignItems: "center", justifyContent: "center" },
   paymentGrid: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
   paymentItem: { minWidth: "47%", flexGrow: 1, flexBasis: 145, minHeight: 64, flexDirection: "row", alignItems: "center", gap: 9, padding: 10, borderRadius: 17, backgroundColor: "#f8fafc", borderWidth: 1, borderColor: "#eef2f7" },
   paymentIcon: { width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#fff1f2" },
@@ -1923,12 +1923,12 @@ const styles = StyleSheet.create({
   operationValueOk: { color: "#166534" },
   inventoryStrip: { marginTop: 12, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: 7, padding: 10, borderRadius: 15, backgroundColor: "#111827" },
   inventoryText: { color: "#e2e8f0", fontSize: 10, fontWeight: "800" },
-  inventoryDivider: { width: 3, height: 3, borderRadius: 2, backgroundColor: "#ff3b8a" },
+  inventoryDivider: { width: 3, height: 3, borderRadius: 2, backgroundColor: "#087246" },
 
   dashboardTile: { width: "48%", minHeight: 112, borderRadius: 21, backgroundColor: "#f8fafc", borderWidth: 1, borderColor: "#e2e8f0", padding: 13, justifyContent: "flex-end", overflow: "hidden" },
   dashboardTileAttention: { backgroundColor: "#fff1f2", borderColor: "#fda4af" },
   dashboardTileIcon: { width: 41, height: 41, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#fff1f2", marginBottom: 10 },
-  dashboardTileIconAttention: { backgroundColor: "#ff3b8a" },
+  dashboardTileIconAttention: { backgroundColor: "#087246" },
   dashboardTileTitle: { color: "#0f172a", fontSize: 14, fontWeight: "900" },
   dashboardTileSubtitle: { color: "#64748b", fontSize: 10, fontWeight: "700", marginTop: 3, paddingRight: 18 },
   dashboardTileArrow: { position: "absolute", right: 10, bottom: 12 },
@@ -1964,7 +1964,7 @@ const styles = StyleSheet.create({
   cashMovementText: { color: "#166534", fontSize: 11, fontWeight: "900" },
 
   bottomIconWrap: { width: 38, height: 32, borderRadius: 13, alignItems: "center", justifyContent: "center" },
-  bottomIconWrapActive: { backgroundColor: "#ff3b8a" },
+  bottomIconWrapActive: { backgroundColor: "#087246" },
   bottomBadge: { position: "absolute", right: -7, top: -6, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: "#e11d48", borderWidth: 2, borderColor: "#fff", alignItems: "center", justifyContent: "center" },
   bottomBadgeText: { color: "#fff", fontSize: 8, fontWeight: "900" },
 
@@ -1972,14 +1972,14 @@ const styles = StyleSheet.create({
   moreSheet: { width: "100%", maxWidth: 720, alignSelf: "center", backgroundColor: "#fff", borderRadius: 30, padding: 17, paddingBottom: 25, shadowColor: "#000", shadowOpacity: .2, shadowRadius: 24, elevation: 15 },
   sheetHandle: { width: 42, height: 5, borderRadius: 3, backgroundColor: "#cbd5e1", alignSelf: "center", marginBottom: 13 },
   sheetHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 15 },
-  sheetKicker: { color: "#ff3b8a", fontSize: 10, fontWeight: "900", letterSpacing: 1 },
+  sheetKicker: { color: "#087246", fontSize: 10, fontWeight: "900", letterSpacing: 1 },
   sheetTitle: { color: "#0f172a", fontSize: 22, fontWeight: "900", marginTop: 2 },
   sheetClose: { width: 40, height: 40, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#f1f5f9" },
   moreGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   moreItem: { width: "31%", flexGrow: 1, minWidth: 96, minHeight: 102, borderRadius: 20, padding: 11, alignItems: "center", justifyContent: "center", backgroundColor: "#f8fafc", borderWidth: 1, borderColor: "#e2e8f0" },
   moreItemActive: { backgroundColor: "#fff1f2", borderColor: "#fda4af" },
   moreItemIcon: { width: 42, height: 42, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: "#fff1f2" },
-  moreItemIconActive: { backgroundColor: "#ff3b8a" },
+  moreItemIconActive: { backgroundColor: "#087246" },
   moreItemText: { marginTop: 8, color: "#334155", fontSize: 11, fontWeight: "900", textAlign: "center" },
   moreItemTextActive: { color: "#be123c" },
 
@@ -1992,6 +1992,6 @@ const styles = StyleSheet.create({
   bottomNav: { position: "absolute", left: 10, right: 10, bottom: 7, minHeight: 69, backgroundColor: "rgba(255,255,255,.98)", borderRadius: 25, borderWidth: 1, borderColor: "#e2e8f0", flexDirection: "row", alignItems: "flex-start", justifyContent: "space-around", paddingTop: 7, paddingHorizontal: 5, shadowColor: "#0f172a", shadowOpacity: .16, shadowRadius: 18, elevation: 10 },
   bottomItem: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "flex-start", paddingVertical: 1 },
   bottomText: { fontSize: 9, fontWeight: "900", color: "#94a3b8", marginTop: 3 },
-  bottomTextActive: { color: "#ff3b8a" },
+  bottomTextActive: { color: "#087246" },
 
 });

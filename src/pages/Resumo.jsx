@@ -45,7 +45,7 @@ import TimerRoundedIcon from "@mui/icons-material/TimerRounded";
 import DeliveryDiningRoundedIcon from "@mui/icons-material/DeliveryDiningRounded";
 import { fetchResumoOperacao } from "../services/api";
 
-const COLORS = ["#ff3b8a", "#ff8a34", "#7c3aed", "#16a34a", "#2563eb", "#06b6d4"];
+const COLORS = ["#087246", "#ff8a34", "#7c3aed", "#16a34a", "#2563eb", "#06b6d4"];
 
 function pad(value) {
   return String(value).padStart(2, "0");
@@ -311,8 +311,8 @@ function LoadingChart() {
           >
             <defs>
               <linearGradient id="movyoLoadingArea" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#ff3b8a" stopOpacity=".19" />
-                <stop offset="100%" stopColor="#ff3b8a" stopOpacity=".015" />
+                <stop offset="0%" stopColor="#087246" stopOpacity=".19" />
+                <stop offset="100%" stopColor="#087246" stopOpacity=".015" />
               </linearGradient>
             </defs>
             <path
@@ -322,7 +322,7 @@ function LoadingChart() {
             <path
               d="M0 215 C65 200 90 210 145 182 S250 198 305 148 S405 165 465 122 S570 146 625 98 S725 125 780 73 S890 96 1000 35"
               fill="none"
-              stroke="#ff3b8a"
+              stroke="#087246"
               strokeWidth="5"
               strokeLinecap="round"
               opacity=".58"
@@ -374,7 +374,7 @@ function LoadingDetails() {
               width: 164,
               height: 164,
               borderRadius: "50%",
-              background: "conic-gradient(#ff3b8a 0 29%, #ffb15c 29% 52%, #7c3aed 52% 73%, #e8edf4 73% 100%)",
+              background: "conic-gradient(#087246 0 29%, #6CE6A4 29% 52%, #7c3aed 52% 73%, #e8edf4 73% 100%)",
               opacity: 0.64,
               animation: "movyoLoadingBreathe 1.8s ease-in-out infinite",
               "&::after": {
@@ -395,7 +395,7 @@ function LoadingDetails() {
           {[88, 74, 61, 47, 35].map((width, index) => (
             <Box key={width}>
               <Stack direction="row" alignItems="center" gap={1} sx={{ mb: 0.75 }}>
-                <Typography sx={{ width: 22, color: index < 3 ? "#ff3b8a" : "#94a3b8", fontWeight: 950 }}>
+                <Typography sx={{ width: 22, color: index < 3 ? "#087246" : "#94a3b8", fontWeight: 950 }}>
                   {index + 1}
                 </Typography>
                 <Skeleton animation="wave" width={`${Math.max(32, width - 16)}%`} height={19} sx={{ borderRadius: 1 }} />
@@ -407,7 +407,7 @@ function LoadingDetails() {
                     height: "100%",
                     width: `${width}%`,
                     borderRadius: 99,
-                    background: "linear-gradient(90deg, rgba(255,59,138,.48), rgba(255,155,45,.42))",
+                    background: "linear-gradient(90deg, rgba(8,114,70,.48), rgba(7,50,89,.42))",
                     animation: `movyoLoadingBreathe 1.8s ease-in-out ${index * 90}ms infinite`,
                   }}
                 />
@@ -472,7 +472,7 @@ export function LoadingResumo() {
                 display: "grid",
                 placeItems: "center",
                 color: "white",
-                background: "linear-gradient(135deg, #7c3aed, #ff3b8a 62%, #ff9b2d)",
+                background: "linear-gradient(135deg, #7c3aed, #087246 62%, #073259)",
                 boxShadow: "0 10px 24px rgba(124,58,237,.22)",
                 animation: "movyoLoadingBreathe 1.8s ease-in-out infinite",
               }}
@@ -527,7 +527,7 @@ export function LoadingResumo() {
             bgcolor: "rgba(124,58,237,.08)",
             "& .MuiLinearProgress-bar": {
               borderRadius: 99,
-              background: "linear-gradient(90deg,#7c3aed,#ff3b8a,#ff9b2d)",
+              background: "linear-gradient(90deg,#7c3aed,#087246,#073259)",
             },
           }}
         />
@@ -629,7 +629,7 @@ export default function Resumo() {
         minHeight: "100vh",
         p: { xs: 1.5, md: 3 },
         background:
-          "radial-gradient(circle at 0% 0%, rgba(255,59,138,.09), transparent 30rem), radial-gradient(circle at 100% 15%, rgba(255,155,45,.10), transparent 28rem), #f6f8fc",
+          "radial-gradient(circle at 0% 0%, rgba(8,114,70,.09), transparent 30rem), radial-gradient(circle at 100% 15%, rgba(7,50,89,.10), transparent 28rem), #f6f8fc",
       }}
     >
       <Box sx={{ maxWidth: 1480, mx: "auto" }}>
@@ -654,7 +654,7 @@ export default function Resumo() {
               borderRadius: "50%",
               right: -90,
               top: -180,
-              background: "linear-gradient(135deg, rgba(255,59,138,.62), rgba(255,155,45,.54))",
+              background: "linear-gradient(135deg, rgba(8,114,70,.62), rgba(7,50,89,.54))",
               filter: "blur(2px)",
             },
           }}
@@ -671,7 +671,7 @@ export default function Resumo() {
                       color: "white",
                       border: "1px solid rgba(255,255,255,.16)",
                       fontWeight: 850,
-                      "& .MuiChip-icon": { color: "#ffb15c" },
+                      "& .MuiChip-icon": { color: "#6CE6A4" },
                     }}
                   />
                 </Stack>
@@ -756,7 +756,7 @@ export default function Resumo() {
                   bgcolor: "rgba(255,255,255,.1)",
                   color: "white",
                   "& .MuiChip-icon": {
-                    color: "#ffb15c",
+                    color: "#6CE6A4",
                     animation: loading && !data ? "movyoHeroLoading 1.15s ease-in-out infinite" : "none",
                   },
                   "@keyframes movyoHeroLoading": {
@@ -823,8 +823,8 @@ export default function Resumo() {
                   <ComposedChart data={data?.serie || []} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
                     <defs>
                       <linearGradient id="movyoRevenue" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#ff3b8a" stopOpacity={0.34} />
-                        <stop offset="100%" stopColor="#ff3b8a" stopOpacity={0.01} />
+                        <stop offset="0%" stopColor="#087246" stopOpacity={0.34} />
+                        <stop offset="100%" stopColor="#087246" stopOpacity={0.01} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="4 7" stroke="#e2e8f0" vertical={false} />
@@ -836,7 +836,7 @@ export default function Resumo() {
                       formatter={(value, name) => [name === "Faturamento" ? money(value) : value, name]}
                     />
                     <Legend iconType="circle" />
-                    <Area yAxisId="money" type="monotone" dataKey="faturamento" name="Faturamento" stroke="#ff3b8a" strokeWidth={3} fill="url(#movyoRevenue)" />
+                    <Area yAxisId="money" type="monotone" dataKey="faturamento" name="Faturamento" stroke="#087246" strokeWidth={3} fill="url(#movyoRevenue)" />
                     <Bar yAxisId="orders" dataKey="pedidos" name="Pedidos" fill="#7c3aed" radius={[7, 7, 0, 0]} maxBarSize={22} />
                   </ComposedChart>
                 </ResponsiveContainer>
@@ -873,7 +873,7 @@ export default function Resumo() {
                     <Box key={`${item.nome}_${index}`}>
                       <Stack direction="row" justifyContent="space-between" gap={2} sx={{ mb: 0.55 }}>
                         <Stack direction="row" gap={1} minWidth={0}>
-                          <Typography sx={{ width: 22, color: index < 3 ? "#ff3b8a" : "#94a3b8", fontWeight: 950 }}>
+                          <Typography sx={{ width: 22, color: index < 3 ? "#087246" : "#94a3b8", fontWeight: 950 }}>
                             {index + 1}
                           </Typography>
                           <Typography noWrap sx={{ color: "#0f172a", fontWeight: 850 }}>{item.nome}</Typography>
@@ -890,7 +890,7 @@ export default function Resumo() {
                           height: 7,
                           borderRadius: 99,
                           bgcolor: "#f1f5f9",
-                          "& .MuiLinearProgress-bar": { borderRadius: 99, background: "linear-gradient(90deg,#ff3b8a,#ff9b2d)" },
+                          "& .MuiLinearProgress-bar": { borderRadius: 99, background: "linear-gradient(90deg,#087246,#073259)" },
                         }}
                       />
                     </Box>

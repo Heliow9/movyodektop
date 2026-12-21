@@ -38,7 +38,7 @@ module.exports = function gerarTextoBalcaoA(data = {}, settings = {}) {
   const feedLines = Number.isFinite(Number(settings.feedLines)) ? Number(settings.feedLines) : 3;
   const encoding = String(settings.encoding || "win1252").toLowerCase();
   const order = first(data.numeroPedido, data.codigoPedido, data.numero, data._id?.slice?.(-6)) || "----";
-  const store = first(settings.restaurantName, settings.nomeRestaurante, data.nomeRestaurante, data.restauranteNome) || "Movyo Food";
+  const store = first(settings.restaurantName, settings.nomeRestaurante, data.nomeRestaurante, data.restauranteNome) || "MV Sistemas";
 
   let output = CENTER;
   wrap(store, columns).forEach((line) => { output += BOLD + line + BOLD_OFF + LF; });

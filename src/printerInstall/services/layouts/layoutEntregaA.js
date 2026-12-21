@@ -93,7 +93,7 @@ function getRestaurantName(dados = {}, printSettings = {}) {
     dados?.empresa?.nomeFantasia,
     dados?.loja?.nome,
     dados?.estabelecimento?.nome
-  ) || "Movyo Food";
+  ) || "MV Sistemas";
 }
 
 function getFormaPagamento(dados = {}) {

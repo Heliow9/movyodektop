@@ -6,6 +6,7 @@ dayjs.extend(isSameOrBefore);
 dayjs.extend(isSameOrAfter);
 
 import React, { useEffect, useMemo, useState, useCallback } from "react";
+import { readOrderSnapshot } from "../utils/offlineOrderCache.mjs";
 import {
   Typography,
   Box,
@@ -80,7 +81,7 @@ function authHeaders() {
 }
 
 /* -----------------------
-   Movyo theme (local)
+   MV Sistemas theme (local)
 -------------------------*/
 const movyo = {
   primary: "#083358",
@@ -547,6 +548,15 @@ export default function Pedidos() {
 
   const fetchTudo = useCallback(async () => {
     if (!restauranteId) return;
+    const cached = readOrderSnapshot(restauranteId, "pedidos");
+    if (cached) {
+      setPedidos(sortPedidosNewest(cached.items.map(normalizarPedidoRelatorio)));
+      setLastUpdatedAt(new Date(cached.savedAt));
+    }
+    if (navigator.onLine === false) {
+      setCarregando(false);
+      return;
+    }
 
     try {
       setCarregando(true);
@@ -573,8 +583,6 @@ export default function Pedidos() {
       setLastUpdatedAt(new Date());
     } catch (error) {
       console.error("Erro ao buscar dados", error);
-      setPedidos([]);
-      setEntregadores([]);
     } finally {
       setCarregando(false);
     }

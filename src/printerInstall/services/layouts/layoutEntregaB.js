@@ -63,7 +63,7 @@ module.exports = function gerarTextoEntregaB(data = {}, settings = {}) {
   const feedLines = Number.isFinite(Number(settings.feedLines)) ? Number(settings.feedLines) : 3;
   const encoding = String(settings.encoding || "win1252").toLowerCase();
   const orderNumber = first(data.numeroPedido, data.codigoPedido, data.numero, data._id?.slice?.(-6)) || "----";
-  const storeName = first(settings.restaurantName, settings.nomeRestaurante, data.nomeRestaurante, data.restauranteNome) || "Movyo Food";
+  const storeName = first(settings.restaurantName, settings.nomeRestaurante, data.nomeRestaurante, data.restauranteNome) || "MV Sistemas";
   const address = [
     first(data.enderecoRua, data.enderecoCliente, data.endereco),
     first(data.enderecoNumero, data.residenciaNumero),

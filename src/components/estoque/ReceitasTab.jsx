@@ -377,7 +377,7 @@ export default function ReceitasTab({
                       textTransform: "none",
                       fontWeight: 900,
                       background: brand.grad,
-                      boxShadow: "0 10px 18px rgba(255,59,138,0.18)",
+                      boxShadow: "0 10px 18px rgba(8,114,70,0.18)",
                       width: { xs: "100%", sm: 140 },
                     }}
                   >

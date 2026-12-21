@@ -238,7 +238,7 @@ export default function PrintSettingsExperience({
           }
           sx={{ borderRadius: 3 }}
         >
-          A configuração pode ser salva, mas os testes dependem do Movyo Printer Service.
+          A configuração pode ser salva, mas os testes dependem do MV Sistemas Printer Service.
         </Alert>
       )}
 
@@ -296,7 +296,7 @@ export default function PrintSettingsExperience({
             <Stack direction={{ xs: "column", sm: "row" }} gap={2} alignItems={{ sm: "center" }} sx={{ mt: 2 }}>
               <Box>
                 <Typography sx={{ fontWeight: 900, fontSize: 13 }}>Largura do papel</Typography>
-                <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>O MOVYO ajusta as colunas automaticamente.</Typography>
+                <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>O MV Sistemas ajusta as colunas automaticamente.</Typography>
               </Box>
               <ToggleButtonGroup
                 exclusive

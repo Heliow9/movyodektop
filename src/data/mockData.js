@@ -8,6 +8,6 @@ export const PLANOS_OFICIAIS = [
 ];
 
 export const restaurantesDemo = [
-  { id:'1', nome:'Pizzaria Movyo 2026', email:'pizzaria@movyo.delivery', slugIdentificador:'pizzaria-movyo-2026', telefone:'81999999999', plano:'starter-mobile', statusAssinatura:'ativo', dataInicioPlano:'2026-06-10', dataFimPlano:'2026-07-10', ativo:true, enderecoCidade:'Olinda', enderecoBairro:'Centro' },
+  { id:'1', nome:'Pizzaria MV Sistemas 2026', email:'pizzaria@movyo.delivery', slugIdentificador:'pizzaria-movyo-2026', telefone:'81999999999', plano:'starter-mobile', statusAssinatura:'ativo', dataInicioPlano:'2026-06-10', dataFimPlano:'2026-07-10', ativo:true, enderecoCidade:'Olinda', enderecoBairro:'Centro' },
   { id:'2', nome:'Jr Lanches', email:'jr@movyo.delivery', slugIdentificador:'jr-lanches', telefone:'81988887777', plano:'essencial', statusAssinatura:'teste', dataInicioPlano:'2026-06-10', dataFimPlano:'2026-06-17', ativo:true, enderecoCidade:'Recife', enderecoBairro:'Boa Vista' }
 ];

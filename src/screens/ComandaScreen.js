@@ -366,7 +366,7 @@ function OptionRow({ label, rightText, selected, type = "radio", disabled, onPre
         disabled && { opacity: 0.55 },
       ]}
     >
-      <Ionicons name={iconName} size={18} color={selected ? "#ff3b8a" : "#64748b"} />
+      <Ionicons name={iconName} size={18} color={selected ? "#087246" : "#64748b"} />
       <Text style={styles.optLabel} numberOfLines={2}>
         {label}
       </Text>
@@ -1826,7 +1826,7 @@ export default function ComandaScreen({ navigation, route }) {
           ]}
         >
           <View style={styles.itemIcon}>
-            <Ionicons name="fast-food-outline" size={18} color="#ff3b8a" />
+            <Ionicons name="fast-food-outline" size={18} color="#087246" />
           </View>
 
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -1884,7 +1884,7 @@ export default function ComandaScreen({ navigation, route }) {
   return (
     <View style={styles.root}>
       {/* HEADER */}
-      <LinearGradient colors={["#ff3b8a", "#ff9b2d"]} style={styles.header}>
+      <LinearGradient colors={["#087246", "#073259"]} style={styles.header}>
         <View style={styles.headerRow}>
           <Pressable
             onPress={() => navigation.goBack()}
@@ -2122,7 +2122,7 @@ export default function ComandaScreen({ navigation, route }) {
                             style={({ pressed }) => [styles.prodRow, pressed && { opacity: 0.92 }]}
                           >
                             <View style={styles.prodIcon}>
-                              <Ionicons name="restaurant-outline" size={18} color="#ff3b8a" />
+                              <Ionicons name="restaurant-outline" size={18} color="#087246" />
                             </View>
 
                             <View style={{ flex: 1, minWidth: 0 }}>
@@ -2222,7 +2222,7 @@ export default function ComandaScreen({ navigation, route }) {
                 style={({ pressed }) => [styles.payOption, pressed && { opacity: 0.92 }]}
               >
                 <View style={styles.payIcon}>
-                  <Ionicons name="card-outline" size={18} color="#ff3b8a" />
+                  <Ionicons name="card-outline" size={18} color="#087246" />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.payTitle} numberOfLines={1}>Cartão</Text>
@@ -2238,7 +2238,7 @@ export default function ComandaScreen({ navigation, route }) {
                   style={({ pressed }) => [styles.payOption, pressed && { opacity: 0.92 }, pixLoading && { opacity: 0.45 }]}
                 >
                   <View style={styles.payIcon}>
-                    <Ionicons name="cash-outline" size={18} color="#ff3b8a" />
+                    <Ionicons name="cash-outline" size={18} color="#087246" />
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.payTitle} numberOfLines={1}>Dinheiro</Text>
@@ -2258,7 +2258,7 @@ export default function ComandaScreen({ navigation, route }) {
                 ]}
               >
                 <View style={styles.payIcon}>
-                  <Ionicons name="qr-code-outline" size={18} color="#ff3b8a" />
+                  <Ionicons name="qr-code-outline" size={18} color="#087246" />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.payTitle} numberOfLines={1}>Pix</Text>
@@ -2347,7 +2347,7 @@ export default function ComandaScreen({ navigation, route }) {
                   />
                 ) : (
                   <View style={[styles.qrPlaceholder]}>
-                    <Ionicons name="qr-code-outline" size={44} color="#ff3b8a" />
+                    <Ionicons name="qr-code-outline" size={44} color="#087246" />
                     <Text style={{ marginTop: 10, fontWeight: "900", color: "#64748b" }}>
                       QR Code não retornou em imagem
                     </Text>
@@ -2611,7 +2611,7 @@ actionsRow: {
     width: 38,
     height: 38,
     borderRadius: 14,
-    backgroundColor: "rgba(255,59,138,0.12)",
+    backgroundColor: "rgba(8,114,70,0.12)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2636,11 +2636,11 @@ actionsRow: {
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
-    backgroundColor: "rgba(255,59,138,0.12)",
+    backgroundColor: "rgba(8,114,70,0.12)",
     borderWidth: 1,
-    borderColor: "rgba(255,59,138,0.22)",
+    borderColor: "rgba(8,114,70,0.22)",
   },
-  customBadgeText: { fontSize: 10, fontWeight: "900", color: "#ff3b8a" },
+  customBadgeText: { fontSize: 10, fontWeight: "900", color: "#087246" },
 
   footerTotal: {
     marginTop: 14,
@@ -2688,8 +2688,8 @@ actionsRow: {
     gap: 8,
   },
   tabBtnActive: {
-    backgroundColor: "rgba(255,59,138,0.12)",
-    borderColor: "rgba(255,59,138,0.25)",
+    backgroundColor: "rgba(8,114,70,0.12)",
+    borderColor: "rgba(8,114,70,0.25)",
   },
   tabText: { fontWeight: "900", color: "#64748b" },
   tabTextActive: { color: "#0f172a" },
@@ -2723,7 +2723,7 @@ actionsRow: {
     width: 38,
     height: 38,
     borderRadius: 14,
-    backgroundColor: "rgba(255,59,138,0.12)",
+    backgroundColor: "rgba(8,114,70,0.12)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2768,12 +2768,12 @@ actionsRow: {
 
   primaryBtn: {
     marginTop: 12,
-    backgroundColor: "#ff3b8a",
+    backgroundColor: "#087246",
     borderRadius: 999,
     paddingVertical: 14,
     paddingHorizontal: 14,
     alignItems: "center",
-    shadowColor: "#ff3b8a",
+    shadowColor: "#087246",
     shadowOpacity: 0.35,
     shadowRadius: 12,
     elevation: 6,
@@ -2810,7 +2810,7 @@ actionsRow: {
 
   retryBtn: {
     marginTop: 12,
-    backgroundColor: "#ff3b8a",
+    backgroundColor: "#087246",
     borderRadius: 999,
     paddingVertical: 12,
     alignItems: "center",
@@ -2889,7 +2889,7 @@ actionsRow: {
     width: 38,
     height: 38,
     borderRadius: 14,
-    backgroundColor: "rgba(255,59,138,0.12)",
+    backgroundColor: "rgba(8,114,70,0.12)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2941,9 +2941,9 @@ actionsRow: {
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: "rgba(255,59,138,0.10)",
+    backgroundColor: "rgba(8,114,70,0.10)",
     borderWidth: 1,
-    borderColor: "rgba(255,59,138,0.22)",
+    borderColor: "rgba(8,114,70,0.22)",
   },
   waitText: { fontWeight: "900", color: "#0f172a", fontSize: 12 },
 

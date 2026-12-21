@@ -60,6 +60,9 @@ const PRINT_SERVICE_URL = "http://localhost:9100";
 // ✅ socket do backend (mesas/pedidos) — igual seu Home (Electron)
 import { createSocket } from "../services/sockets";
 import { enviarParaImpressao } from "../utils/enviarImpressao";
+import { useCatalogImage } from "./CatalogImage";
+import { resolveAssetUrl } from "../utils/resolveAssetUrl";
+import brandMark from "../assets/brand-mark.png";
 
 /* =========================
 AUTH HELPERS (token)
@@ -338,10 +341,11 @@ function getItemImagem(i) {
 /* =========================
 ✅ IMAGENS: blur placeholder + watermark + fallback logo circular
 ========================= */
-const DEFAULT_RESTAURANTE_LOGO = "https://cdn-icons-png.flaticon.com/512/3075/3075977.png";
+const DEFAULT_RESTAURANTE_LOGO = brandMark;
 
 function SmartThumb({
   src,
+  restauranteId,
   alt,
   size = 56,
   restauranteLogo = DEFAULT_RESTAURANTE_LOGO,
@@ -351,16 +355,17 @@ function SmartThumb({
 }) {
   const [loaded, setLoaded] = useState(false);
   const [errored, setErrored] = useState(false);
+  const fotoLocal = useCatalogImage(restauranteId, resolveAssetUrl(src));
 
   const hasSrc = !!String(src || "").trim();
-  const isFallback = errored || !hasSrc;
+  const isFallback = errored || !hasSrc || !fotoLocal;
 
-  const showSrc = isFallback ? restauranteLogo : src;
+  const showSrc = isFallback ? restauranteLogo : fotoLocal;
 
   useEffect(() => {
     setLoaded(false);
     setErrored(false);
-  }, [src, restauranteLogo]);
+  }, [src, restauranteLogo, fotoLocal]);
 
   return (
     <Box
@@ -570,7 +575,7 @@ function normalizeProdutoParaConfig(p) {
 /* =========================
 MODAL CONFIG (comanda)
 ========================= */
-function ModalConfigProdutoComanda({ open, onClose, produto, onConfirm, restauranteLogo }) {
+function ModalConfigProdutoComanda({ open, onClose, produto, onConfirm, restauranteId, restauranteLogo }) {
   const [saboresSelecionados, setSaboresSelecionados] = useState([]);
   const [bordaSelecionada, setBordaSelecionada] = useState("nenhum");
   const [complementosSelecionados, setComplementosSelecionados] = useState([]);
@@ -819,6 +824,7 @@ function ModalConfigProdutoComanda({ open, onClose, produto, onConfirm, restaura
           <Box sx={{ mb: 2 }}>
             <Box sx={{ borderRadius: 2, overflow: "hidden", width: "100%", height: 190 }}>
               <SmartThumb
+                restauranteId={restauranteId}
                 src={produto.imagem}
                 alt={produto.nome}
                 size={190}
@@ -1780,13 +1786,13 @@ export default function ModalComandaMesa({
   const mesaId = mesa?._id;
 
   // ✅ logo do restaurante
-  const restauranteLogo =
+  const logoOrigem =
     String(restauranteLogoUrl || "").trim() ||
     mesa?.restaurante?.logoUrl ||
     mesa?.restaurante?.logo ||
     mesa?.restauranteLogo ||
-    mesa?.logoRestaurante ||
-    DEFAULT_RESTAURANTE_LOGO;
+    mesa?.logoRestaurante;
+  const restauranteLogo = useCatalogImage(restauranteId, resolveAssetUrl(logoOrigem), DEFAULT_RESTAURANTE_LOGO);
 
   const mesaIdRef = useRef(mesaId);
   const openRef = useRef(open);
@@ -2637,6 +2643,7 @@ export default function ModalComandaMesa({
                                 <CardActionArea onClick={() => abrirConfigProduto(p)} disabled={loading} sx={{ p: 1.5 }}>
                                   <Stack direction="row" spacing={1.5} alignItems="flex-start">
                                     <SmartThumb
+                                      restauranteId={restauranteId}
                                       src={img}
                                       alt={nome}
                                       size={72}
@@ -2945,6 +2952,7 @@ export default function ModalComandaMesa({
                               }
                             >
                               <SmartThumb
+                                restauranteId={restauranteId}
                                 src={getItemImagem(item)}
                                 alt={getItemNome(item)}
                                 size={44}
@@ -3135,6 +3143,7 @@ export default function ModalComandaMesa({
 
       {/* MODAL DE CONFIG DO PRODUTO */}
       <ModalConfigProdutoComanda
+        restauranteId={restauranteId}
         open={openConfig}
         onClose={() => {
           setOpenConfig(false);

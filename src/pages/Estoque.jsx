@@ -52,8 +52,8 @@ import ReceitasTab from "../components/estoque/ReceitasTab";
 import RelatoriosTab from "../components/estoque/RelatoriosTab";
 
 const brand = {
-  grad: "linear-gradient(180deg, #ff3b8a 0%, #ff9b2d 100%)",
-  softGrad: "linear-gradient(135deg, rgba(255,59,138,0.12), rgba(255,155,45,0.10))",
+  grad: "linear-gradient(180deg, #087246 0%, #073259 100%)",
+  softGrad: "linear-gradient(135deg, rgba(8,114,70,0.12), rgba(7,50,89,0.10))",
 };
 
 // ✅ ajuste aqui se seu backend tiver outro host
@@ -1178,7 +1178,7 @@ export default function Estoque() {
               fontWeight: 800,
               textTransform: "none",
               background: brand.grad,
-              boxShadow: "0 10px 18px rgba(255,59,138,0.18)",
+              boxShadow: "0 10px 18px rgba(8,114,70,0.18)",
             }}
           >
             Novo insumo
@@ -1210,7 +1210,7 @@ export default function Estoque() {
               fontWeight: 800,
               textTransform: "none",
               background: brand.grad,
-              boxShadow: "0 10px 18px rgba(255,59,138,0.18)",
+              boxShadow: "0 10px 18px rgba(8,114,70,0.18)",
             }}
           >
             Nova receita
@@ -1544,7 +1544,7 @@ export default function Estoque() {
               }}
             >
               <Typography sx={{ fontSize: 12, opacity: 0.7 }}>
-                Dica: cadastre em <b>kg</b> e use na receita em <b>g</b> — o Movyo converte sozinho.
+                Dica: cadastre em <b>kg</b> e use na receita em <b>g</b> — o MV Sistemas converte sozinho.
                 <br />
                 Custo: você pode informar por <b>kg</b> ou <b>g</b> (e por <b>l</b>/<b>ml</b>). O sistema normaliza pra custo por base.
               </Typography>
@@ -1699,7 +1699,7 @@ export default function Estoque() {
                     textTransform: "none",
                     fontWeight: 900,
                     background: brand.grad,
-                    boxShadow: "0 10px 18px rgba(255,59,138,0.18)",
+                    boxShadow: "0 10px 18px rgba(8,114,70,0.18)",
                     alignSelf: { xs: "flex-start", sm: "auto" },
                   }}
                 >
@@ -1850,7 +1850,7 @@ export default function Estoque() {
                 <Divider sx={{ my: 1.2 }} />
 
                 <Typography sx={{ fontSize: 12, opacity: 0.7 }}>
-                  *Regra do “Produz até X”: o Movyo calcula quanto dá para produzir por insumo e pega o menor valor (gargalo).
+                  *Regra do “Produz até X”: o MV Sistemas calcula quanto dá para produzir por insumo e pega o menor valor (gargalo).
                 </Typography>
               </Paper>
             </Stack>
@@ -1926,7 +1926,7 @@ export default function Estoque() {
             )}
             {["ajuste", "inventario"].includes(movimentoForm.tipo) && (
               <Alert severity="info" sx={{ borderRadius: 3 }}>
-                Informe o saldo físico contado. O MOVYO calculará automaticamente a diferença.
+                Informe o saldo físico contado. O MV Sistemas calculará automaticamente a diferença.
               </Alert>
             )}
 

@@ -40,7 +40,7 @@ function restauranteFromMeResponse(data, session) {
 function Splash() {
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#fff7fb" }}>
-      <ActivityIndicator size="large" color="#ff3b8a" />
+      <ActivityIndicator size="large" color="#087246" />
     </View>
   );
 }

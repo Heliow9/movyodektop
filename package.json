@@ -1,8 +1,8 @@
 {
   "name": "movyo-desktop",
-  "version": "2.2.26",
-  "description": "Movyo Food — Sistema desktop para gestão de pedidos, entregas e operações do restaurante.",
-  "author": "Movyo Tecnologia",
+  "version": "2.2.52",
+  "description": "MV Sistemas — Gestão de pedidos, entregas e operações do restaurante.",
+  "author": "MV Sistemas",
   "main": "main.js",
   "scripts": {
     "dev": "concurrently \"vite\" \"electron .\"",
@@ -15,15 +15,28 @@
   },
   "build": {
     "appId": "com.movyo.desktop",
-    "productName": "Movyo Food",
+    "productName": "MV Sistemas",
     "files": [
       "renderer/**/*",
       "main.js",
+      "retailScale.cjs",
+      "installationConfig.cjs",
+      "installationDiagnostics.cjs",
+      "terminalRecovery.cjs",
+      "cloudLicense.cjs",
       "preload.js",
       "assets/**/*",
       "!**/*.map"
     ],
     "extraResources": [
+      {
+        "from": "lanSetup",
+        "to": "lanSetup"
+      },
+      {
+        "from": "lanServer",
+        "to": "lanServer"
+      },
       {
         "from": "src/printerInstall",
         "to": "printerInstall"
@@ -47,7 +60,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Movyo Food",
+      "shortcutName": "MV Sistemas",
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "installerHeaderIcon": "assets/icon.ico",

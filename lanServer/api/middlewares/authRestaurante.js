@@ -1,0 +1,199 @@
+// middlewares/authRestaurante.js
+const jwt = require("jsonwebtoken");
+const VarejoUsuario = require('../models/VarejoUsuario');
+const { verifyTerminal } = require('../utils/varejoToken');
+const { getBusinessSegment } = require('../utils/businessSegment');
+const { retailLicense } = require('../services/varejoLicense');
+const Restaurante = require("../models/Restaurante");
+const { resumoCobrancaRestaurante } = require("../services/saasBillingService");
+const { getPlanSummary } = require("../utils/planRules");
+const { getRestaurantAccessDecision } = require("../utils/restaurantAccessPolicy");
+require("dotenv").config();
+
+function extractToken(req) {
+  const auth =
+    req.headers.authorization ||
+    req.headers.Authorization ||
+    req.headers["x-access-token"] ||
+    req.query?.token ||
+    "";
+
+  if (!auth) return null;
+
+  const parts = String(auth).trim().split(" ");
+  if (parts.length === 2 && /^Bearer$/i.test(parts[0])) return parts[1];
+  return String(auth).trim();
+}
+
+module.exports = async function authRestaurante(req, res, next) {
+  const token = extractToken(req);
+
+  if (!token) {
+    return res.status(401).json({ mensagem: "Token não fornecido." });
+  }
+
+  try {
+    let decoded;
+    if (req.allowRetailTerminal && jwt.decode(token)?.role === 'varejo_terminal') {
+      decoded = verifyTerminal(token);
+    } else {
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
+    }
+
+    // Refresh tokens so podem ser usados no endpoint publico de renovacao.
+    // Tokens antigos, ainda sem o campo "tipo", continuam compativeis ate expirarem.
+    if (decoded?.tipo === "refresh") {
+      return res.status(401).json({ mensagem: "Token invalido para acesso." });
+    }
+
+    // ✅ restauranteId em vários formatos
+    const restauranteId =
+      decoded.restauranteId ||
+      decoded.idRestaurante ||
+      decoded.restaurante?._id ||
+      decoded._id ||
+      decoded.id;
+
+    if (!restauranteId) {
+      return res.status(401).json({
+        mensagem: "Token válido, mas sem restauranteId no payload.",
+      });
+    }
+
+    // ✅ base
+    req.restauranteId = String(restauranteId);
+    req.role = decoded.role || "restaurante";
+    req.permissoes = decoded.permissoes || {};
+
+    // ✅ útil p/ debug / compat
+    req.jwt = decoded;
+
+    // ✅ compat antigo
+    req.userId = decoded.id || String(restauranteId);
+
+    // ✅ padrão: quando é restaurante/admin, pode deixar o decoded em req.user
+    req.user = decoded;
+
+    // ✅ valida plano/assinatura e força logout quando o SaaS altera plano/status/vencimento.
+    const restAuth = await Restaurante.findById(req.restauranteId).select(
+      "garcons ativo bloqueado nome segmento plano statusAssinatura dataFimPlano sessaoVersao email emailCobranca taxaConvenienciaPix descontoMensalidadePercentual valorMensalidadeCustomizado billingSource billingStatus billingAccessBlocked billingCurrentPeriodEnd billingGraceUntil billingLastSyncAt billingChargeStatus billingChargeId billingDueDate billingAmount billingPaymentMethod billingPaymentUrl billingPdfUrl billingDigitableLine billingPixCopyPaste billingPixQrCode"
+    );
+
+    if (!restAuth) return res.status(404).json({ mensagem: "Restaurante não encontrado." });
+    if (req.role === 'varejo_terminal') {
+      const operator = await VarejoUsuario.findOne({
+        _id: decoded.operadorVarejoId, restauranteId: req.restauranteId, ativo: true,
+      }).lean();
+      if (!req.allowRetailTerminal || !operator || getBusinessSegment(restAuth.segmento) === 'restaurante') {
+        return res.status(401).json({ mensagem: 'Acesso de terminal indisponível.' });
+      }
+      req.operadorVarejo = { id: operator._id, nome: operator.nome };
+    }
+
+    const isRetail = getBusinessSegment(restAuth.segmento) !== 'restaurante';
+    if (isRetail && !retailLicense && req.baseUrl === '/api/caixa') {
+      return res.status(403).json({ code: 'VAREJO_REDE_LOCAL', mensagem: 'Acesse o caixa pelo servidor da loja.' });
+    }
+    const localRetail = isRetail && retailLicense;
+    if (localRetail) retailLicense.assertValid(req.restauranteId);
+    const accessDecision = localRetail ? { blocked: false } : getRestaurantAccessDecision(restAuth, new Date());
+    if (accessDecision.blocked) {
+      const withBillingSummary = accessDecision.reason === "FINANCIAL" || accessDecision.reason === "LEGACY_EXPIRED";
+      const assinaturaCobranca = withBillingSummary
+        ? await resumoCobrancaRestaurante(restAuth).catch(() => null)
+        : null;
+      return res.status(403).json({
+        mensagem: accessDecision.message,
+        code: accessDecision.code,
+        restauranteId: String(restAuth._id || restAuth.id || req.restauranteId || ""),
+        ...(withBillingSummary ? { assinaturaCobranca } : {}),
+      });
+    }
+
+    // ATENÇÃO:
+    // O bloqueio por sessaoVersao causava falso logout no app do garçom/restaurante
+    // quando o cadastro do restaurante era salvo/atualizado no SaaS.
+    // Como este middleware já consulta o restaurante no banco em toda requisição,
+    // bloqueio real e licença vencida continuam sendo aplicados imediatamente acima.
+    const tokenVersao = Number(decoded.sessaoVersao || 1);
+    const bancoVersao = Number(restAuth.sessaoVersao || 1);
+    if (tokenVersao !== bancoVersao) {
+      req.sessaoDesatualizada = true;
+    }
+
+    req.restaurante = restAuth;
+    req.plano = restAuth.plano || 'free';
+    req.planoInfo = getPlanSummary(restAuth);
+    res.setHeader('X-Movyo-License-Status', 'valid');
+    res.setHeader('X-Movyo-Plan', req.planoInfo.codigo);
+    res.setHeader('X-Movyo-Effective-Plan', req.planoInfo.efetivoCodigo);
+    if (restAuth.dataFimPlano) res.setHeader('X-Movyo-License-Expires', new Date(restAuth.dataFimPlano).toISOString());
+
+    // =========================
+    // ✅ MODO GARÇOM
+    // =========================
+    if (req.role === "garcom") {
+      // tenta pegar garcomId de várias chaves
+      const garcomId =
+        decoded.garcomId ||
+        decoded.garcom?._id ||
+        decoded._garcomId ||
+        decoded.userId || // se você gravou assim
+        null;
+
+      req.garcomId = garcomId ? String(garcomId) : null;
+      req.restauranteSlug = decoded.restauranteSlug || decoded.slug || null;
+
+      if (!req.garcomId) {
+        return res.status(401).json({ mensagem: "Garçom não autenticado." });
+      }
+
+      // ✅ usa restaurante já validado acima
+      const rest = restAuth;
+
+      // MySQL: garcons vem como JSON array, não subdocumento Mongoose.
+      const garcons = Array.isArray(rest.garcons) ? rest.garcons : [];
+      const garcom = garcons.find((g) => String(g?._id || g?.id || g?.garcomId) === String(req.garcomId));
+      if (!garcom) return res.status(404).json({ mensagem: "Garçom não encontrado." });
+
+      if (garcom.ativo === false) {
+        return res.status(403).json({ mensagem: "Garçom desativado." });
+      }
+
+      // ✅ expõe subdoc completo (pra quem precisar)
+      req.garcomDoc = garcom;
+
+      // ✅ monta um objeto “limpo” e consistente
+      const garcomUser = {
+        _id: String(garcom._id),
+        nome: garcom.nome || null,
+        apelido: garcom.apelido || null,
+        telefone: garcom.telefone || null,
+        ativo: garcom.ativo !== false,
+        permissoes: garcom.permissoes || {},
+        role: "garcom",
+        restauranteId: String(req.restauranteId),
+        restauranteNome: rest?.nome || null,
+      };
+
+      // ✅ IMPORTANTE: controllers do app usam req.user._id / req.user.nome
+      req.garcom = garcomUser;
+      req.user = garcomUser;
+
+      // ✅ compat antigo: userId deve ser do garçom
+      req.userId = String(garcom._id);
+      req.permissoes = garcomUser.permissoes || {};
+    }
+
+    return next();
+  } catch (err) {
+    if (err.status && err.code) return res.status(err.status).json({ mensagem: err.message, code: err.code });
+    console.error("authRestaurante:", err?.message || err);
+    const msg = String(err?.message || "").toLowerCase();
+    const isJwt = msg.includes("jwt") || msg.includes("token") || msg.includes("signature");
+    return res.status(isJwt ? 401 : 500).json({
+      mensagem: isJwt ? "Token inválido." : "Erro ao validar autenticação.",
+      error: err?.message,
+    });
+  }
+};

@@ -146,7 +146,7 @@ function MovementRow({ movement }) {
   );
 }
 
-export default function Caixa() {
+export default function Caixa({ retail = false }) {
   const restauranteId = getRestauranteId();
   const [tab, setTab] = useState(0);
   const [operadores, setOperadores] = useState([]);
@@ -274,7 +274,8 @@ export default function Caixa() {
   }
 
   return (
-    <Box sx={{ minHeight: "100vh", p: { xs: 1.5, md: 3 }, background: "radial-gradient(circle at 0 0,rgba(255,59,138,.09),transparent 28rem),#f6f8fc" }}>
+    <Box sx={{ minHeight: retail ? undefined : "100vh", p: retail ? 0 : { xs: 1.5, md: 3 },
+      background: retail ? "transparent" : "radial-gradient(circle at 0 0,rgba(8,114,70,.09),transparent 28rem),#f6f8fc" }}>
       <Box sx={{ maxWidth: 1480, mx: "auto" }}>
         <Paper
           className="movyo-dark-hero"
@@ -282,11 +283,11 @@ export default function Caixa() {
           sx={{
             position: "relative",
             overflow: "hidden",
-            p: { xs: 2.2, md: 3 },
+            p: retail ? 2 : { xs: 2.2, md: 3 },
             borderRadius: 5,
             color: "white",
-            background: "linear-gradient(125deg,#101827 0%,#242044 55%,#6f1e51 100%) !important",
-            boxShadow: "0 26px 70px rgba(15,23,42,.2)",
+            background: retail ? "#0b2845 !important" : "linear-gradient(125deg,#101827 0%,#242044 55%,#6f1e51 100%) !important",
+            boxShadow: retail ? "none" : "0 26px 70px rgba(15,23,42,.2)",
             "&::after": {
               content: '""',
               position: "absolute",
@@ -295,14 +296,15 @@ export default function Caixa() {
               right: -80,
               top: -170,
               borderRadius: "50%",
-              background: "linear-gradient(135deg,rgba(255,59,138,.6),rgba(255,155,45,.55))",
+              background: "linear-gradient(135deg,rgba(8,114,70,.6),rgba(7,50,89,.55))",
             },
           }}
         >
           <Stack direction={{ xs: "column", md: "row" }} justifyContent="space-between" gap={2} sx={{ position: "relative", zIndex: 1 }}>
             <Box>
-              <Chip icon={<PointOfSaleRoundedIcon />} label="Controle financeiro da operação" sx={{ color: "white", bgcolor: "rgba(255,255,255,.12)", "& .MuiChip-icon": { color: "#ffb15c" } }} />
-              <Typography sx={{ mt: 1.1, fontSize: { xs: 29, md: 38 }, lineHeight: 1.1, fontWeight: 950, letterSpacing: -1.2 }}>Caixa</Typography>
+              {!retail && <Chip icon={<PointOfSaleRoundedIcon />} label="Controle financeiro da operação" sx={{ color: "white", bgcolor: "rgba(255,255,255,.12)", "& .MuiChip-icon": { color: "#6CE6A4" } }} />}
+              <Typography component={retail ? "h1" : undefined} sx={{ mt: retail ? 0 : 1.1,
+                fontSize: retail ? 26 : { xs: 29, md: 38 }, lineHeight: 1.1, fontWeight: 950, letterSpacing: retail ? 0 : -1.2 }}>Caixa</Typography>
               <Typography sx={{ mt: 0.55, color: "rgba(255,255,255,.72)", maxWidth: 620 }}>
                 Abertura, vendas, movimentos e conferência do turno em uma única leitura.
               </Typography>
@@ -350,7 +352,7 @@ export default function Caixa() {
                   <CashKpi label="Cartões" value={money(Number(caixa.totalCredito || 0) + Number(caixa.totalDebito || 0))} icon={<CreditCardRoundedIcon />} color="#7c3aed" />
                   <CashKpi label="Sangrias" value={money(caixa.totalSangrias)} icon={<RemoveCircleOutlineRoundedIcon />} color="#ef4444" />
                   <CashKpi label="Suprimentos" value={money(caixa.totalSuprimentos)} icon={<AddCircleOutlineRoundedIcon />} color="#2563eb" />
-                  <CashKpi label="Dinheiro esperado" value={money(caixa.totalEsperadoDinheiro)} icon={<SavingsRoundedIcon />} color="#ff3b8a" hint="Para conferência" />
+                  <CashKpi label="Dinheiro esperado" value={money(caixa.totalEsperadoDinheiro)} icon={<SavingsRoundedIcon />} color="#087246" hint="Para conferência" />
                 </Box>
 
                 <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", xl: "minmax(0,1.35fr) minmax(340px,.65fr)" }, gap: 2 }}>
@@ -594,7 +596,7 @@ export default function Caixa() {
                     ["PIX", rel.resumo.pix, <PixRoundedIcon />, "#06b6d4"],
                     ["Crédito", rel.resumo.credito, <CreditCardRoundedIcon />, "#7c3aed"],
                     ["Débito", rel.resumo.debito, <CreditCardRoundedIcon />, "#2563eb"],
-                    ["Online", rel.resumo.online, <PaidRoundedIcon />, "#ff3b8a"],
+                    ["Online", rel.resumo.online, <PaidRoundedIcon />, "#087246"],
                     ["Sangrias", rel.resumo.sangrias, <RemoveCircleOutlineRoundedIcon />, "#ef4444"],
                     ["Suprimentos", rel.resumo.suprimentos, <AddCircleOutlineRoundedIcon />, "#15803d"],
                   ].map(([label, value, icon, color]) => <CashKpi key={label} label={label} value={money(value)} icon={icon} color={color} />)}

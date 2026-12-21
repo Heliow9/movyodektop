@@ -243,7 +243,7 @@ export default function RelatoriosTab({
                             {!!gargalo && (
                               <Chip
                                 label={gargalo}
-                                sx={{ fontWeight: 800, bgcolor: "rgba(255,59,138,0.10)", color: "#c2185b" }}
+                                sx={{ fontWeight: 800, bgcolor: "rgba(8,114,70,0.10)", color: "#c2185b" }}
                               />
                             )}
                           </Stack>
@@ -266,7 +266,7 @@ export default function RelatoriosTab({
                                 textTransform: "none",
                                 fontWeight: 900,
                                 background: brand.grad,
-                                boxShadow: "0 10px 18px rgba(255,59,138,0.18)",
+                                boxShadow: "0 10px 18px rgba(8,114,70,0.18)",
                               }}
                             >
                               Simular baixa (1x)
@@ -596,7 +596,7 @@ export default function RelatoriosTab({
                             <Chip
                               icon={<WarningAmberRoundedIcon />}
                               label="Abaixo do mínimo"
-                              sx={{ fontWeight: 900, bgcolor: "rgba(255,59,138,0.12)", color: "#c2185b" }}
+                              sx={{ fontWeight: 900, bgcolor: "rgba(8,114,70,0.12)", color: "#c2185b" }}
                             />
                           </TableCell>
                         </TableRow>

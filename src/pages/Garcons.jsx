@@ -55,9 +55,9 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
 
 
 const brand = {
-  grad: "linear-gradient(180deg, #ff3b8a 0%, #ff9b2d 100%)",
+  grad: "linear-gradient(180deg, #087246 0%, #073259 100%)",
   gradSoft:
-    "linear-gradient(180deg, rgba(255,59,138,0.14) 0%, rgba(255,155,45,0.14) 100%)",
+    "linear-gradient(180deg, rgba(8,114,70,0.14) 0%, rgba(7,50,89,0.14) 100%)",
   bg: "#f3f6fb",
   text: "#0f172a",
   muted: "#64748b",
@@ -418,7 +418,7 @@ export default function Garcons() {
     fontWeight: 900,
     border: `1px solid ${brand.border}`,
     background: enabled ? brand.gradSoft : "rgba(255,255,255,0.85)",
-    color: enabled ? "#ff3b8a" : brand.muted,
+    color: enabled ? "#087246" : brand.muted,
   });
 
   const PermItemCard = ({ def }) => {
@@ -443,8 +443,8 @@ export default function Garcons() {
             borderRadius: 2.5,
             display: "grid",
             placeItems: "center",
-            background: enabled ? "rgba(255,59,138,0.18)" : "rgba(15,23,42,0.06)",
-            color: enabled ? "#ff3b8a" : brand.muted,
+            background: enabled ? "rgba(8,114,70,0.18)" : "rgba(15,23,42,0.06)",
+            color: enabled ? "#087246" : brand.muted,
             border: `1px solid ${brand.border}`,
           }}
         >
@@ -473,7 +473,7 @@ export default function Garcons() {
           borderRadius: 4,
           background: brand.grad,
           p: 2.2,
-          boxShadow: "0 18px 45px rgba(255,59,138,0.18)",
+          boxShadow: "0 18px 45px rgba(8,114,70,0.18)",
           position: "relative",
           overflow: "hidden",
           mb: 2,
@@ -540,7 +540,7 @@ export default function Garcons() {
             alignItems={{ xs: "stretch", sm: "center" }}
           >
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              <Chip label={`Total: ${garcons.length}`} sx={{ ...chipStyle, color: "#ff3b8a" }} />
+              <Chip label={`Total: ${garcons.length}`} sx={{ ...chipStyle, color: "#087246" }} />
               <Chip label={`Ativos: ${totalAtivos}`} sx={{ ...chipStyle, color: "#16a34a" }} />
             </Stack>
 
@@ -572,7 +572,7 @@ export default function Garcons() {
                   fontWeight: 900,
                   textTransform: "none",
                   px: 2,
-                  color: "#ff3b8a",
+                  color: "#087246",
                   background: "#fff",
                   boxShadow: "0 10px 25px rgba(0,0,0,0.18)",
                   "&:hover": { background: "#fff", transform: "scale(1.02)" },
@@ -848,7 +848,7 @@ export default function Garcons() {
                 }}
               >
                 <Stack direction="row" spacing={1.2} alignItems="center">
-                  <Avatar sx={{ bgcolor: "rgba(255,59,138,0.16)", color: "#ff3b8a", fontWeight: 900 }}>
+                  <Avatar sx={{ bgcolor: "rgba(8,114,70,0.16)", color: "#087246", fontWeight: 900 }}>
                     {(garcomSelecionado?.nome || "G").slice(0, 1).toUpperCase()}
                   </Avatar>
 
@@ -949,8 +949,8 @@ export default function Garcons() {
                             borderRadius: 2.5,
                             display: "grid",
                             placeItems: "center",
-                            background: enabled ? "rgba(255,59,138,0.18)" : "rgba(15,23,42,0.06)",
-                            color: enabled ? "#ff3b8a" : brand.muted,
+                            background: enabled ? "rgba(8,114,70,0.18)" : "rgba(15,23,42,0.06)",
+                            color: enabled ? "#087246" : brand.muted,
                             border: `1px solid ${brand.border}`,
                           }}
                         >

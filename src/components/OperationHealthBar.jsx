@@ -207,7 +207,7 @@ export default function OperationHealthBar({ caixaAberto, autoPrintEnabled }) {
               bgcolor: "rgba(148,163,184,.14)",
               "& .MuiLinearProgress-bar": {
                 borderRadius: 99,
-                background: healthy ? "#16a34a" : "linear-gradient(90deg,#f59e0b,#ff3b8a)",
+                background: healthy ? "#16a34a" : "linear-gradient(90deg,#f59e0b,#087246)",
               },
             }}
           />
