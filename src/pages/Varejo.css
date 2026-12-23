@@ -167,7 +167,7 @@
   gap: 12px;
 }
 
-.mv-retail-scan { grid-template-columns: minmax(0, 1fr) auto; background: #f3f6f8; }
+.mv-retail-scan { grid-template-columns: 80px minmax(0, 1fr) auto; background: #f3f6f8; }
 .mv-retail-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .mv-retail-shortcuts kbd { border: 1px solid currentColor; border-radius: 4px; margin-right: 8px; padding: 1px 5px; }
 .mv-retail-product-search { margin: 16px 0 8px; color: #0b2845; }

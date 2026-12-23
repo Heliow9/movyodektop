@@ -335,6 +335,9 @@ function defineModel(name, definition) {
   const table = definition.table;
   const fields = definition.fields;
   const defaults = definition.defaults || {};
+  const freshDefaults = () => Object.fromEntries(Object.entries(defaults).map(([key,value]) =>
+    [key, value instanceof Date ? new Date() : value == null || typeof value !== "object" ? value : JSON.parse(JSON.stringify(value))]));
+
 
   // ✅ PERFORMANCE FIX
   // Antes, cada find/save/update chamava ensureTable(), e o ensureTable fazia:
@@ -404,7 +407,7 @@ function defineModel(name, definition) {
 
   class Model {
     constructor(data={}) {
-      Object.assign(this, JSON.parse(JSON.stringify(defaults)), data);
+      Object.assign(this, freshDefaults(), data);
       this._id = normalizeId(this._id || this.id || createObjectId());
       this.id = this._id;
     }
@@ -423,7 +426,7 @@ function defineModel(name, definition) {
     }
     static async _insert(data){
       const now = formatDateTimeForMysql(new Date());
-      const row = Model._toRow({ ...defaults, ...data, _id: normalizeId(data._id || data.id || createObjectId()) });
+      const row = Model._toRow({ ...freshDefaults(), ...data, _id: normalizeId(data._id || data.id || createObjectId()) });
       row.created_at = row.created_at || now;
       row.updated_at = now;
       const cols = Object.keys(row);

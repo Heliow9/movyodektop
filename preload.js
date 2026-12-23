@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("movyoInstall", ipcRenderer.sendSync("installation:config"));
 
 contextBridge.exposeInMainWorld("electron", {
+  chamarSmartDFe: (command) => ipcRenderer.invoke("fiscal:smartdfe", command),
   listarPortasBalanca: () => ipcRenderer.invoke("varejo:scale-ports"),
   lerPesoBalanca: (settings) => ipcRenderer.invoke("varejo:scale-weight", settings),
   descobrirServidoresMovyo: () => ipcRenderer.invoke("installation:discover"),

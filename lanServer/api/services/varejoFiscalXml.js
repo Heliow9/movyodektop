@@ -19,7 +19,7 @@ function inspectFiscalXml(bytes, model) {
   const paths = {
     'NFe/infNFe/ide/mod': 'model', 'NFe/infNFe/ide/dhEmi': 'date', 'NFe/infNFe/ide/dEmi': 'date',
     'NFe/infNFe/ide/tpAmb': 'environment', 'NFe/infNFe/ide/nNF': 'number', 'NFe/infNFe/emit/xNome': 'issuer',
-    'NFe/infNFe/emit/CNPJ': 'issuerDocument', 'NFe/infNFe/total/ICMSTot/vNF': 'total',
+    'NFe/infNFe/emit/CNPJ': 'issuerDocument', 'NFe/infNFe/total/ICMSTot/vNF': 'total', 'NFe/infNFe/total/vNFTot': 'totalWithTaxes',
     'protNFe/infProt/chNFe': 'protocolKey', 'protNFe/infProt/cStat': 'protocolStatus',
     'protNFe/infProt/tpAmb': 'protocolEnvironment', 'protNFe/infProt/nProt': 'protocolNumber',
   };
@@ -47,13 +47,14 @@ function inspectFiscalXml(bytes, model) {
       !['1', '2'].includes(data.environment?.trim()) || !/^\d+(?:\.\d{1,2})?$/.test(data.total?.trim())) {
     throw fail(`O arquivo precisa conter uma nota modelo ${model} com chave, ambiente, data e valor válidos.`);
   }
+  if(data.totalWithTaxes!=null&&!/^\d+(?:\.\d{1,2})?$/.test(data.totalWithTaxes.trim())) throw fail('Valor total fiscal inválido.');
   const protocolKey = data.protocolKey?.trim();
   const authorized = ['100', '150'].includes(data.protocolStatus?.trim()) &&
     /^\d{15,17}$/.test(data.protocolNumber?.trim()) && data.protocolEnvironment?.trim() === data.environment.trim();
   if (protocolKey && protocolKey !== data.key) throw fail('O protocolo não corresponde à chave desta nota.');
   return { chave: data.key, competencia: month, numero: data.number?.trim() || '',
     emitente: data.issuer?.trim().slice(0, 150) || '', documento: data.issuerDocument?.trim(),
-    valor: Number(data.total), test: data.environment.trim() === '2', autorizado: Boolean(authorized && protocolKey) };
+    valor: Number(model==='65' ? data.totalWithTaxes ?? data.total : data.total), valorSemNovosTributos:Number(data.total), test: data.environment.trim() === '2', autorizado: Boolean(authorized && protocolKey) };
 }
 
 module.exports = { validKey, inspectFiscalXml };

@@ -12,7 +12,8 @@ import VarejoProdutos, { catalogText } from "./VarejoProdutos";
 import { cashEndpoint, CashActions, CashClock, CashDialog, CashOverview, retailDeviceId } from "./VarejoCaixa";
 import { printRetailReceipt, SalesLookup, SuspendedSales } from "./VarejoPos";
 import { RetailBuying, RetailInventory } from "./VarejoCompras";
-import VarejoFiscal from "./VarejoFiscal";
+import VarejoFiscal, {smartDFeCall} from "./VarejoFiscal";
+import {printSaleFiscal} from "../services/fiscalReceipt";
 import VarejoConfiguracoes, {configEndpoint} from "./VarejoConfiguracoes";
 import VarejoCargaBalancas from "./VarejoCargaBalancas";
 import VarejoBalanca, { readScale, scaleSettings } from "./VarejoBalanca";
@@ -79,10 +80,11 @@ export default function Varejo({ empresa, onLogout }) {
   const pendingKey = `mv:varejo:venda:${empresa.restauranteId}:${empresa.operadorId || "master"}`;
   const partialKey = `${pendingKey}:parcial`;
   const [restoredPartial] = useState(() => readPending(partialKey));
-  const [section, setSection] = useState(()=>empresa.perfil==="administrador" ? ({"#/produtos":"products","#/configuracoes":"settings","#/compras":"purchases"}[window.location.hash]||"pdv") : "pdv");
+  const [section, setSection] = useState(()=>empresa.perfil==="administrador" ? ({"#/produtos":"products","#/configuracoes":"settings","#/compras":"purchases","#/fiscal":"fiscal"}[window.location.hash]||"pdv") : "pdv");
   const [products, setProducts] = useState([]);
   const [items, setItems] = useState(() => restoredPartial?.items || []);
   const [query, setQuery] = useState("");
+  const [units, setUnits] = useState("1");
   const [error, setError] = useState("");
   const [saleError, setSaleError] = useState("");
   const [weightedProduct, setWeightedProduct] = useState(null);
@@ -94,6 +96,8 @@ export default function Varejo({ empresa, onLogout }) {
   const [cancelItem, setCancelItem] = useState(null);
   const [pending, setPending] = useState(() => readPending(pendingKey));
   const [completed, setCompleted] = useState(null);
+  const [fiscalResult,setFiscalResult]=useState(null);
+  const [fiscalBusy,setFiscalBusy]=useState(false);
   const [payment, setPayment] = useState("dinheiro");
   const [received, setReceived] = useState("");
   const [parts, setParts] = useState(() => restoredPartial?.parts || []);
@@ -207,7 +211,7 @@ export default function Varejo({ empresa, onLogout }) {
     return () => window.removeEventListener("keydown", onShortcut);
   }, [cancelItem, cashAction, locked, paymentAllowed, pending, printerOpen, saleTool, scaleOpen, searchDialog, section, undoPayment, weightedProduct]);
 
-  function addProduct(product, productGrams = 0) {
+  function addProduct(product, productGrams = 0, requestedUnits = Number(units)) {
     if (locked) return;
     setSaleError("");
     if (product.unidadeVenda === "kg" && !productGrams) {
@@ -215,13 +219,18 @@ export default function Varejo({ empresa, onLogout }) {
       setWeight("");
       return;
     }
+    const count = productGrams ? 1 : requestedUnits;
+    if (!Number.isSafeInteger(count) || count < 1 || count > 1000000) return setSaleError("Informe uma quantidade inteira válida.");
+    const existingQuantity = items.filter(item=>item.product.id===product.id).reduce((sum,item)=>sum+(item.grams||item.units||1),0);
+    if(existingQuantity+(productGrams||count)>product.quantidadeBase)return setSaleError("Quantidade superior ao estoque disponível.");
     setItems((current) => [...current, {
       idLinha: crypto.randomUUID(),
       product,
-      grams: productGrams,
-      total: productGrams ? Math.round(priceInCents(product) * productGrams / 1000) : priceInCents(product),
+      grams: productGrams, units: count,
+      total: productGrams ? Math.round(priceInCents(product) * productGrams / 1000) : priceInCents(product)*count,
     }]);
     setQuery("");
+    setUnits("1");
     if (productGrams) setWeightedProduct(null);
     document.getElementById("mv-scan")?.focus();
   }
@@ -229,14 +238,18 @@ export default function Varejo({ empresa, onLogout }) {
   function scan(event) {
     event.preventDefault();
     if (locked) return;
-    const code = query.trim();
+    const multiplier=query.trim().match(/^(\d+)\s*\*\s*(.+)$/);
+    const code=multiplier ? multiplier[2].trim() : query.trim();
+    const count=multiplier ? Number(multiplier[1]) : Number(units);
+    if(!Number.isSafeInteger(count)||count<1||count>1000000)return setSaleError("Informe uma quantidade inteira válida.");
+    if(multiplier)setUnits(String(count));
     const found = products.find((product) => product.codigoBarras && product.codigoBarras === code);
-    if (found) return addProduct(found);
+    if (found) return addProduct(found,0,count);
     const label = readWeightBarcode(code);
     const weighted = label?.grams > 0 && products.find((product) => product.unidadeVenda === "kg" && product.codigoBalanca === label.plu);
     if (weighted) return addProduct(weighted, label.grams);
     const sku = code && products.find((product) => product.sku && product.sku.toUpperCase() === code.toUpperCase());
-    if (sku) return addProduct(sku);
+    if (sku) return addProduct(sku,0,count);
     setSearchDialog({ mode: "all", initialQuery: code });
   }
 
@@ -254,6 +267,32 @@ export default function Varejo({ empresa, onLogout }) {
     setParts(nextParts);
   }
 
+  async function issueFiscal(sale,operation="emitir",automatic=false) {
+    setFiscalBusy(true);
+    setFiscalResult({status:"processando",mensagem:"Emitindo NFC-e..."});
+    const fiscalBase=`/api/restaurantes/varejo/pdv/fiscal/${sale.id}`;
+    const headers=terminalHeaders;
+    let result;
+    try {
+      const {data:prepared}=await api.post(fiscalBase+"/preparar",{action:operation},{headers});
+      if(prepared.done)result=prepared.done;
+      else{
+        let response=null, communicationError=null;
+        try{response=await smartDFeCall({command:prepared.command,uuid:prepared.uuid,xml:prepared.xml,chave:prepared.chave});}
+        catch(error){communicationError=error.message;}
+        const {data}=await api.post(fiscalBase+"/resultado",{documentId:prepared.documentId,uuid:prepared.uuid,response},{headers,timeout:90000});
+        result={...data,diagnostic:{uuid:prepared.uuid,ambiente:data.ambiente,retorno:response,erroComunicacao:communicationError}};
+      }
+      setFiscalResult(result);
+      if(["autorizada","contingencia"].includes(result.status) && (!automatic || !prepared.done)){
+        try{
+          await printSaleFiscal(sale.id,result.id,terminalId,printer);
+          setFiscalResult({...result,mensagem:result.mensagem+" DANFE enviado à impressão."});
+        }catch(error){setFiscalResult({...result,mensagem:result.mensagem+" Impressão: "+errorMessage(error),printError:true});}
+      }
+    }catch(error){setFiscalResult({status:"pendente",mensagem:errorMessage(error),diagnostic:{erro:errorMessage(error)}});}
+    finally{setFiscalBusy(false);}
+  }
   async function registerPayment() {
     if (checkoutLock.current || completed || (!pending && (!cashOpen || !items.length || weightedProduct))) return;
     if (!pending && !discountValid) return setSaleError("Confira o desconto da venda.");
@@ -280,7 +319,7 @@ export default function Varejo({ empresa, onLogout }) {
         ...(split && { pagamentos: Array.from(totals, ([forma, centavos]) => ({ forma, centavos })) }),
         ...(draftId && { suspensaId: draftId }),
         ...(exchange && { trocaId: exchange.id }),
-        itens: items.map((item) => ({ produtoId: item.product.id, quantidadeBase: item.grams || 1 })),
+        itens: items.map((item) => ({ produtoId: item.product.id, quantidadeBase: item.grams || item.units || 1 })),
       };
     }
     checkoutLock.current = true;
@@ -297,6 +336,7 @@ export default function Varejo({ empresa, onLogout }) {
       sessionStorage.removeItem(pendingKey);
       saveParts([]);
       api.get(endpoint).then(({ data }) => setProducts(data)).catch(() => {});
+      if(data.emitirNfce)await issueFiscal(data,"emitir",true);
     } catch (error) {
       const code = error.response?.data?.code;
       const status = error.response?.status;
@@ -316,6 +356,8 @@ export default function Varejo({ empresa, onLogout }) {
     setItems([]);
     setReceived("");
     setCompleted(null);
+    setFiscalResult(null);
+    setUnits("1");
     setDraftId(null);
     setExchange(null);
     setDiscount("");
@@ -329,8 +371,8 @@ export default function Varejo({ empresa, onLogout }) {
       const product = products.find((item) => item.id === produtoId);
       if (!product) return null;
       const grams = product.unidadeVenda === "kg" ? quantidadeBase : 0;
-      return { idLinha: crypto.randomUUID(), product, grams,
-        total: grams ? Math.round(priceInCents(product) * grams / 1000) : priceInCents(product) };
+      return { idLinha: crypto.randomUUID(), product, grams, units: grams ? 1 : quantidadeBase,
+        total: grams ? Math.round(priceInCents(product) * grams / 1000) : priceInCents(product)*quantidadeBase };
     });
     if (!resumed.every(Boolean)) {
       setSaleError("A venda contém um produto que saiu do catálogo.");
@@ -377,7 +419,7 @@ export default function Varejo({ empresa, onLogout }) {
         actions={actions} revision={cashRevision} terminalId={terminalId} onChange={refreshCash} /> :
       section === "purchases" ? <RetailBuying storeId={empresa.restauranteId} products={products} onStockUpdate={onStockUpdate} onCatalogImported={()=>api.get(endpoint).then(({data})=>setProducts(data)).catch(err=>setError(errorMessage(err)))} /> :
       section === "inventory" ? <RetailInventory storeId={empresa.restauranteId} products={products} onStockUpdate={onStockUpdate} /> :
-      section === "fiscal" ? <VarejoFiscal companyConfig={companyConfig} onOpenProducts={()=>setSection("products")} /> :
+      section === "fiscal" ? <VarejoFiscal printer={printer} companyConfig={companyConfig} onOpenProducts={()=>setSection("products")} onOpenSettings={()=>setSection("settings")} /> :
       section === "settings" ? <VarejoConfiguracoes empresa={empresa} config={companyConfig} onSaved={setCompanyConfig} onPrinter={()=>setPrinterOpen(true)} onScale={()=>setScaleOpen(true)} /> :
       section === "scales" ? <VarejoCargaBalancas /> :
       section === "products" ? <VarejoProdutos products={products} companyConfig={companyConfig} onOpenSettings={()=>setSection("settings")} onSaved={onCatalogSaved} onImported={() =>
@@ -416,6 +458,7 @@ export default function Varejo({ empresa, onLogout }) {
           {!cashError && cash?.aberto && !cash.mesmoOperador && !pending &&
             <Alert severity="warning" sx={{ mb: 2 }}>Turno aberto por {cash.turno.operador}. Entre com esse operador ou peça ao Master para encerrar o turno.</Alert>}
           <form className="mv-retail-scan" onSubmit={scan}>
+            <TextField label="Qtd." size="small" fullWidth inputProps={{inputMode:"numeric"}} disabled={locked} value={units} onChange={e=>setUnits(e.target.value.replace(/\D/g,""))} />
             <TextField id="mv-scan" label="Código de barras ou nome" autoFocus fullWidth size="small" disabled={locked} value={query} onChange={(event) => {setQuery(event.target.value); setSaleError("");}} />
             <Button variant="outlined" startIcon={<QrCodeScannerOutlined />} disabled={locked}
               onClick={() => setSearchDialog({ mode: "all", initialQuery: query.trim() })}>Buscar produto</Button>
@@ -457,7 +500,7 @@ export default function Varejo({ empresa, onLogout }) {
           <div className="mv-retail-receipt-lines" ref={receiptLines} tabIndex={0} aria-label="Lista de itens da venda">
             {items.map((item, index) => <div className="mv-retail-receipt-line" key={item.idLinha}>
               <span className="mv-retail-line-number">{String(index + 1).padStart(2, "0")}</span>
-              <span><strong>{item.product.nome}</strong><small>{item.grams ? `${quantity.format(item.grams / 1000)} kg × ${money.format(item.product.preco)}/kg` : "1 un."}</small></span>
+              <span><strong>{item.product.nome}</strong><small>{item.grams ? `${quantity.format(item.grams / 1000)} kg × ${money.format(item.product.preco)}/kg` : `${item.units||1} un. × ${money.format(item.product.preco)}`}</small></span>
               <div className="mv-retail-line-value"><strong>{formatMoney(item.total)}</strong>
                 {!locked && <Button size="small" color="error" aria-label={`Cancelar item ${index + 1} - ${item.product.nome}`}
                   onClick={() => setCancelItem(item)}>Cancelar</Button>}
@@ -468,9 +511,17 @@ export default function Varejo({ empresa, onLogout }) {
           <div className="mv-retail-total"><span>Total da venda</span><strong>{completed ? money.format(completed.total) : formatMoney(displayTotal)}</strong></div>
           {completed ? <>
             <Alert severity="success">Venda {completed.numero} registrada · {paymentName[completed.pagamento]} · Troco {money.format(completed.troco)}</Alert>
+            {fiscalResult && <Alert severity={fiscalResult.status==="autorizada"&&!fiscalResult.printError?"success":fiscalResult.status==="processando"?"info":"warning"}>{fiscalResult.mensagem}</Alert>}
             <div className="mv-retail-cash-actions">
-              <Button variant="outlined" onClick={() => printRetailReceipt(empresa, completed, printer, cash?.terminal?.nome).catch((err) => setSaleError(errorMessage(err)))}>Imprimir comprovante</Button>
-              <Button variant="contained" onClick={clearSale}>Nova venda</Button>
+              {!completed.emitirNfce && <Button variant="outlined" onClick={() => printRetailReceipt(empresa, completed, printer, cash?.terminal?.nome).catch((err) => setSaleError(errorMessage(err)))}>Imprimir comprovante</Button>}
+              {completed.emitirNfce && ["rejeitada","pendente"].includes(fiscalResult?.status) && <Button disabled={fiscalBusy} onClick={()=>issueFiscal(completed)}>Tentar emissão</Button>}
+              {completed.emitirNfce && fiscalResult?.status==="pendente" && <Button disabled={fiscalBusy} onClick={()=>issueFiscal(completed,"consultar")}>Consultar NFC-e</Button>}
+              {fiscalResult?.id && ["autorizada","contingencia"].includes(fiscalResult.status) && <Button disabled={fiscalBusy} onClick={()=>printSaleFiscal(completed.id,fiscalResult.id,terminalId,printer).catch(err=>setSaleError(errorMessage(err)))}>Reimprimir DANFE</Button>}
+              {fiscalResult?.diagnostic && !["autorizada","contingencia"].includes(fiscalResult.status) && <Button onClick={()=>{
+                const url=URL.createObjectURL(new Blob([JSON.stringify(fiscalResult.diagnostic,null,2)],{type:"application/json"}));
+                const a=document.createElement("a");a.href=url;a.download=`NFCe-${completed.numero}-erro.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+              }}>Salvar JSON</Button>}
+              <Button variant="contained" disabled={fiscalBusy||closing} onClick={clearSale}>Nova venda</Button>
             </div>
           </> : <>
             {!pending && <>

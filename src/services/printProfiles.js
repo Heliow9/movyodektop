@@ -322,11 +322,11 @@ export function orderPrintRevision(order = {}, { includeFinancialTotal = true } 
 
 export function getAutomaticPrintJobs(order, context = {}) {
   const settings = readPrintOperationSettings(context.cloudPrintSettings);
-  if (!settings.autoPrintEnabled) return [];
+  if (!settings.autoPrintEnabled && !context.forcePrint) return [];
 
   const jobs = [];
   Object.values(settings.routes).forEach((route) => {
-    if (!route.enabled || !route.automatic) return;
+    if (!route.enabled || (!route.automatic && !context.forcePrint)) return;
     const filteredOrder = route.type === "cozinha"
       ? filterOrderForPrintRoute(order, route.sectors)
       : order;
@@ -348,6 +348,13 @@ export function getAutomaticPrintJobs(order, context = {}) {
       },
     });
   });
+  if (order.pagamento?.contaReceberId) {
+    jobs.push({destinationId:"extrato_mensalista",pedido:order,options:{
+      ...context,destinationId:"extrato_mensalista",nomeRestaurante:context.nomeRestaurante,
+      printerName:physicalSettingsForRoute(settings.routes.cliente).printerName,
+      paperWidth:settings.paperWidth,printRevision:"mensalista-"+order.pagamento.contaReceberId,
+    }});
+  }
   return jobs;
 }
 

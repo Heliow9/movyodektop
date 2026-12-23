@@ -3,7 +3,7 @@ const CaixaSessao = require('../models/CaixaSessao');
 const CaixaMovimento = require('../models/CaixaMovimento');
 const { registrarAuditoria } = require('../utils/audit');
 const { formatOperationalDateISO } = require('../utils/operationalDateTime');
-const { getCaixaAberto, exigirCaixaAberto, recalcularCaixa, montarCaixaComTotais, round2, toNum, normalizeFormaPagamento } = require('../services/caixaService');
+const { caixaAtualCache, invalidarCacheCaixa, getCaixaAberto, exigirCaixaAberto, recalcularCaixa, montarCaixaComTotais, round2, toNum, normalizeFormaPagamento } = require('../services/caixaService');
 const { queryWithRetry } = require('../lib/mysqlRetry');
 
 function restauranteIdFromReq(req) {
@@ -63,12 +63,7 @@ exports.alternarOperador = async (req, res) => {
   } catch (e) { res.status(500).json({ message: 'Erro ao alterar operador.', error: e.message }); }
 };
 
-const caixaAtualCache = new Map();
 const CAIXA_ATUAL_CACHE_MS = Number(process.env.CAIXA_ATUAL_CACHE_MS || 5000);
-
-function invalidarCacheCaixa(restauranteId) {
-  if (restauranteId) caixaAtualCache.delete(String(restauranteId));
-}
 
 function emitirCaixa(req, restauranteId, evento, caixa) {
   const sala = `restaurante-${restauranteId}`;
@@ -81,15 +76,20 @@ async function movimentosRecentesDoCaixa(restauranteId, caixaId, limit = 30) {
   if (!caixaId) return [];
   const safeLimit = Math.max(1, Math.min(100, Number(limit || 30)));
   const [rows] = await queryWithRetry(
-    `SELECT *
-       FROM caixa_movimentos
-      WHERE restauranteId = ? AND caixaSessaoId = ?
-      ORDER BY COALESCE(data, created_at) DESC
+    `SELECT m.*, CASE WHEN m.data IS NULL OR m.data < c.abertoEm OR (p.criadoEm IS NOT NULL AND m.data < p.criadoEm) THEN m.created_at ELSE m.data END AS data,
+            CASE WHEN p.id IS NOT NULL AND COALESCE(p.caixaSessaoId,'')=m.caixaSessaoId
+            AND m.tipo IN ('venda','estorno') AND COALESCE(m.origem,'') <> 'contas_receber'
+            AND LOWER(COALESCE(p.status,'')) IN ('cancelado','cancelada','canceled','cancelled','estornado') THEN 1 ELSE 0 END AS cancelado
+       FROM caixa_movimentos m
+       LEFT JOIN pedidos p ON p.id=m.pedidoId AND p.restaurante=m.restauranteId
+       LEFT JOIN caixa_sessoes c ON c.id=m.caixaSessaoId AND c.restauranteId=m.restauranteId
+      WHERE m.restauranteId = ? AND m.caixaSessaoId = ?
+      ORDER BY data DESC
       LIMIT ${safeLimit}`,
     [String(restauranteId), String(caixaId)],
     { label: 'caixa.atual.movimentosRecentes' }
   );
-  return (rows || []).map(withId);
+  return (rows || []).map(row => withId(row.cancelado ? {...row,tipo:"cancelado"} : row));
 }
 
 exports.caixaAtual = async (req, res) => {
@@ -281,17 +281,22 @@ async function listarMovimentosRelatorio(restauranteId, caixaIds) {
   if (!ids.length) return [];
 
   const [rows] = await queryWithRetry(
-    `SELECT *
-       FROM caixa_movimentos
-      WHERE restauranteId = ?
-        AND caixaSessaoId IN (${inClause(ids)})
-      ORDER BY COALESCE(data, created_at) DESC
+    `SELECT m.*, CASE WHEN m.data IS NULL OR m.data < c.abertoEm OR (p.criadoEm IS NOT NULL AND m.data < p.criadoEm) THEN m.created_at ELSE m.data END AS data,
+            CASE WHEN p.id IS NOT NULL AND COALESCE(p.caixaSessaoId,'')=m.caixaSessaoId
+            AND m.tipo IN ('venda','estorno') AND COALESCE(m.origem,'') <> 'contas_receber'
+            AND LOWER(COALESCE(p.status,'')) IN ('cancelado','cancelada','canceled','cancelled','estornado') THEN 1 ELSE 0 END AS cancelado
+       FROM caixa_movimentos m
+       LEFT JOIN pedidos p ON p.id=m.pedidoId AND p.restaurante=m.restauranteId
+       LEFT JOIN caixa_sessoes c ON c.id=m.caixaSessaoId AND c.restauranteId=m.restauranteId
+      WHERE m.restauranteId = ?
+        AND m.caixaSessaoId IN (${inClause(ids)})
+      ORDER BY data DESC
       LIMIT 500`,
     [String(restauranteId), ...ids],
     { label: 'caixa.relatorios.movimentosPreview' }
   );
 
-  return (rows || []).map(withId);
+  return (rows || []).map(row => withId(row.cancelado ? {...row,tipo:"cancelado"} : row));
 }
 
 exports.relatorios = async (req, res) => {

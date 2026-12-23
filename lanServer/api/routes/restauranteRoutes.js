@@ -76,6 +76,42 @@ router.post("/varejo/estoque/conferir", authRestaurante, varejo.requireRetailAdm
 router.post("/varejo/recebimentos", authRestaurante, varejo.requireRetailAdmin, varejo.receiveStock);
 router.post("/varejo/recebimentos/nfe/prever", authRestaurante, varejo.requireRetailAdmin, varejo.nfeReceivePreview);
 router.post("/varejo/recebimentos/nfe", authRestaurante, varejo.requireRetailAdmin, fiscalUpload, varejo.nfeReceive);
+const pdvFiscal = require("../services/varejoSmartDFeNative");
+const fiscalFiles = require("../services/varejoFiscal");
+const requirePdvFiscalSale = async (req,res,next) => {
+  try {
+    const store=req.restauranteId;
+    const device=req.get("X-MV-Terminal");
+    const sale=await require("../models/Pedido").findOne({_id:req.params.vendaId,restaurante:store,origem:"varejo",statusPagamento:"pago"}).lean();
+    const desk=await require("../services/varejoCaixaService").findDesk(store,device);
+    const session=sale?.caixaSessaoId && await require("../models/CaixaSessao").findOne({_id:sale.caixaSessaoId,restauranteId:store}).lean();
+    const actor=req.operadorVarejo?.id || store;
+    if(!sale || !desk || session?.varejoCaixaId!==desk._id || (req.role!=="restaurante" && sale.operadorCaixaId!==actor))
+      return res.status(403).json({mensagem:"Venda fiscal indisponível neste caixa."});
+    req.pdvFiscalSale=sale; req.pdvFiscalDevice=device;
+    next();
+  } catch(error){if(error.status)return res.status(error.status).json({mensagem:error.message});next(error);}
+};
+const pdvFiscalAction=(handler)=>async(req,res,next)=>{
+  try{await handler(req,res);}catch(error){if(error.status)return res.status(error.status).json({mensagem:error.message});next(error);}
+};
+const pdvFiscalAccess=[varejo.allowTerminal,authRestaurante,varejo.requireRetail,requirePdvFiscalSale];
+router.post("/varejo/pdv/fiscal/:vendaId/preparar",...pdvFiscalAccess,pdvFiscalAction(async(req,res)=>{
+  const configuration=await require("../services/varejoCadastroFiscal").configuration(req.restauranteId);
+  const payment=req.pdvFiscalSale.pagamento||{};
+  if(req.body.action==="emitir" && (!payment.emitirNfce || !configuration.emitirNfceAutomaticamente || payment.ambienteNfce!==configuration.ambiente))
+    return res.status(409).json({mensagem:"Emissão automática desabilitada ou ambiente fiscal alterado. Consulte a administração."});
+  res.json(await pdvFiscal.prepare(req.restauranteId,req.params.vendaId,"varejo",{action:req.body.action,terminal:req.pdvFiscalDevice}));
+}));
+router.post("/varejo/pdv/fiscal/:vendaId/resultado",...pdvFiscalAccess,pdvFiscalAction(async(req,res)=>{
+  res.json(await pdvFiscal.finish(req.restauranteId,req.params.vendaId,"varejo",{...req.body,terminal:req.pdvFiscalDevice}));
+}));
+router.get("/varejo/pdv/fiscal/:vendaId/xml/:documentId",...pdvFiscalAccess,pdvFiscalAction(async(req,res)=>{
+  const document=await require("../models/VarejoFiscalDocumento").findOne({_id:req.params.documentId,restauranteId:req.restauranteId,vendaId:req.params.vendaId,provedor:"native",status:{$in:["autorizada","contingencia"]}}).lean();
+  if(!document)return res.status(404).json({mensagem:"XML fiscal indisponível."});
+  const file=await fiscalFiles.downloadXml(req.restauranteId,document._id);
+  res.set("Cache-Control","no-store").type("application/xml").send(file.bytes);
+}));
 router.use("/varejo/fiscal", authRestaurante, varejo.requireRetailAdmin, fiscalRouter);
 router.use("/fiscal", authRestaurante, (req, res, next) => {
   if (req.role !== "restaurante" || getBusinessSegment(req.restaurante?.segmento) !== "restaurante") {

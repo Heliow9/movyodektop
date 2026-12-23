@@ -13,7 +13,7 @@ const owned = {
   varejo_fiscal_documentos: 'restauranteId',
 };
 const dependent = ['adicionais', 'bordas', 'complementos', 'sabores'];
-const managed = new Set(['pedidos','mesas','caixa_sessoes','caixa_movimentos','insumos','movimentos_estoque','audit_logs']);
+const managed = new Set(['pedidos','mesas','caixa_sessoes','caixa_movimentos','insumos','movimentos_estoque','audit_logs','clientes_mensalistas','contas_receber','recebimentos_conta']);
 const allowed = new Set([...Object.keys(owned), ...dependent, 'clientes']);
 const excludedAccountFields = new Set(['anotaaiToken','ifood','mercadoPago','food99WebhookToken','food99ClientSecret','food99','statusBot']);
 const safeClientFields = new Set(['id','nome','telefone','email','enderecos','created_at','updated_at']);

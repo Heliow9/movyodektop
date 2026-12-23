@@ -140,6 +140,11 @@ async function cancelarPedidoComAuditoria(pedido, options = {}) {
   const restauranteId = String(pedido.restaurante?._id || pedido.restaurante || "");
   const restaurante = options.restaurante || await Restaurante.findById(restauranteId).lean();
   const original = toPlain(pedido);
+  const contaId = original.pagamento?.contaReceberId;
+  const conta = contaId && await require("../models/ContaReceber").findOne({_id:contaId,restauranteId,pedidoId:String(pedido._id || pedido.id)});
+  if (conta && conta.status !== "cancelada" && Number(conta.saldo) < Number(conta.valorOriginal)) {
+    throw Object.assign(new Error("A conta mensalista já recebeu pagamentos. Regularize os recebimentos antes de cancelar."),{status:409});
+  }
   const valorOriginal = getPedidoTotalOriginal(original);
   const itensOriginais = Array.isArray(original.itens) ? original.itens : [];
   const pagamentosOriginais = Array.isArray(original.pagamentos) ? original.pagamentos : [];
@@ -203,7 +208,16 @@ async function cancelarPedidoComAuditoria(pedido, options = {}) {
   pedido.qrCodeBase64 = "";
   pedido.pixCopiaECola = "";
 
+  if (conta && conta.status !== "cancelada") {
+    conta.status = "cancelada";
+    conta.saldo = 0;
+    conta.canceladoEm = new Date();
+    conta.canceladoPor = canceladoPor;
+    conta.motivoCancelamento = motivo;
+    await conta.save();
+  }
   await pedido.save();
+  if (pedido.caixaSessaoId) await require("./caixaService").recalcularCaixa(pedido.caixaSessaoId);
 
   try {
     await estornarEstoquePorPedido({

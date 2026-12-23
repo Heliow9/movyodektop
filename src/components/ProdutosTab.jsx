@@ -46,6 +46,9 @@ import PrintDisabledIcon from "@mui/icons-material/PrintDisabled";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 
 import axios from "axios";
+import { api } from "../services/api";
+import VarejoFiscalFields, { regimeLabel } from "../pages/VarejoFiscalFields";
+import "../pages/Varejo.css";
 import { attachAccessGuardInterceptor } from "../services/api";
 import ProdutoIaAssistente from "./ProdutoIaAssistente";
 import SugestaoPrecoRestaurante from "./SugestaoPrecoRestaurante";
@@ -262,8 +265,22 @@ function ImageCard({
   );
 }
 
+function fiscalFieldsFilled(fiscal, regime) {
+  const standard = !regime.startsWith("simples") && regime !== "mei" || regime.includes("excesso");
+  const codes = {ncm:/^\d{8}$/,cfop:/^5\d{3}$/,origem:/^[0-8]$/,pis:/^\d{2}$/,cofins:/^\d{2}$/,
+    ...(standard ? {cstIcms:/^\d{2}$/} : {csosn:/^\d{3}$/})};
+  return Boolean(regime) && Object.entries(codes).every(([key,pattern])=>pattern.test(String(fiscal?.[key]??"")));
+}
+
 export default function ProdutosTab({ handleSnackbar }) {
   const restauranteId = localStorage.getItem("_id");
+  const [fiscalRegime, setFiscalRegime] = useState("");
+  const [fiscalTab, setFiscalTab] = useState("fiscal");
+  useEffect(() => {
+    api.get("/api/restaurantes/fiscal/smartdfe")
+      .then(({data}) => setFiscalRegime(data.emitente?.regime || "simples"))
+      .catch(() => setFiscalRegime(""));
+  }, [restauranteId]);
 
   const [categorias, setCategorias] = useState(
     () => readOrderSnapshot(restauranteId, "categorias")?.items || []
@@ -317,6 +334,7 @@ export default function ProdutosTab({ handleSnackbar }) {
 
   // -------- Produto Form --------
   const [produtoForm, setProdutoForm] = useState({
+    fiscalVarejo: {},
     nome: "",
     descricao: "",
     precoBase: "",
@@ -690,6 +708,7 @@ export default function ProdutosTab({ handleSnackbar }) {
 
   const limparFormulario = () => {
     setProdutoForm({
+      fiscalVarejo: {},
       nome: "",
       descricao: "",
       precoBase: "",
@@ -2149,6 +2168,27 @@ const produtosPorCategoria = useMemo(() => {
               </Grid>
             )}
 
+            <Grid item xs={12}>
+              <Accordion disableGutters sx={{ border: "1px solid #d5e1e8", borderRadius: 2, boxShadow: "none" }}>
+                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                    <Typography fontWeight={800}>Dados fiscais do produto</Typography>
+                    <Chip size="small" label={regimeLabel(fiscalRegime)} />
+                    <Chip size="small" color={fiscalFieldsFilled(produtoForm.fiscalVarejo,fiscalRegime)?"success":"warning"} label={fiscalFieldsFilled(produtoForm.fiscalVarejo,fiscalRegime)?"Campos básicos preenchidos":"Dados fiscais pendentes"} />
+                  </Stack>
+                </AccordionSummary>
+                <AccordionDetails>
+                  <Alert severity="info" sx={{mb:2}}>Informe a tributação de saída do produto conforme a orientação contábil. Pizzas e itens compostos precisam de classificação fiscal correspondente ao produto vendido.</Alert>
+                  <Tabs value={fiscalTab} onChange={(_,value)=>setFiscalTab(value)} sx={{mb:2}}>
+                    <Tab value="fiscal" label="Fiscal" />
+                    <Tab value="ibs" label="IBS e CBS" />
+                  </Tabs>
+                  <VarejoFiscalFields value={produtoForm.fiscalVarejo || {}} regime={fiscalRegime} tab={fiscalTab}
+                    disabled={!produtoForm.categoria} onChange={value=>setProdutoForm(previous=>({...previous,fiscalVarejo:value}))} />
+                </AccordionDetails>
+              </Accordion>
+            </Grid>
+
             {/* Ações */}
             <Grid item xs={12}>
               <Stack direction="row" spacing={1} alignItems="center">
@@ -2394,6 +2434,8 @@ const produtosPorCategoria = useMemo(() => {
                             )}
 
                             <Box sx={{ mt: 0.8, display: "flex", flexWrap: "wrap", gap: 0.6 }}>
+                              <Chip size="small" variant="outlined" color={fiscalFieldsFilled(prod.fiscalVarejo,fiscalRegime)?"success":"warning"}
+                                label={fiscalFieldsFilled(prod.fiscalVarejo,fiscalRegime)?"Fiscal preenchido":"Fiscal pendente"} />
                               <Chip
                                 size="small"
                                 label={prod.ativo === false ? "Inativo" : "Ativo"}
@@ -2503,6 +2545,7 @@ const produtosPorCategoria = useMemo(() => {
                                       onClick={() => {
                                         setProdutoEditandoId(prod._id);
                                         setProdutoForm({
+                                          fiscalVarejo: prod.fiscalVarejo || {},
                                           nome: prod.nome,
                                           descricao: prod.descricao || "",
                                           precoBase: prod.precoBase || "",

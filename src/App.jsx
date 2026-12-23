@@ -23,6 +23,7 @@ import Financeiro from "./pages/Financeiro";
 import Diagnostico from "./pages/Diagnostico";
 import GuiaOperacao from "./pages/GuiaOperacao";
 import UpdateManager from "./components/UpdateManager";
+import PricingNotice from "./components/PricingNotice";
 import AccessBlockedScreen from "./components/AccessBlockedScreen";
 import PlanUpgradeScreen from "./components/PlanUpgradeScreen";
 import { saveValidLicense, getOfflineGrace, clearLicenseCache } from "./utils/offlineLicense";
@@ -472,6 +473,7 @@ export default function App() {
       <PageErrorBoundary key={auth.restauranteId}>
         <CssBaseline />
         <TerminalConnectivity />
+        <PricingNotice />
         <Varejo
           key={`${auth.restauranteId}:${currentRestaurant.operadorId || "master"}`}
           empresa={currentRestaurant}
@@ -486,6 +488,7 @@ export default function App() {
       <Router>
         <CssBaseline />
         <AuthRedirector authenticated={authenticated} />
+        {authenticated && <PricingNotice />}
         <GlobalPedidosSync authenticated={authenticated} />
         <TerminalConnectivity />
         <Routes>

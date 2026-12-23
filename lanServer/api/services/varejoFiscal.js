@@ -89,25 +89,25 @@ async function archiveIncoming(store, bytes, expectedKey) {
 
 async function fiscalDashboard(store, month, origin = 'varejo') {
   checkMonth(month);
-  const cfg = await configuration(store, origin);
+  const cfg = await require("./varejoSmartDFeNative").configuration(store, origin);
   const [documentsResult, salesResult, summaryResult] = await Promise.all([
     pool.execute(`SELECT id AS _id, vendaId, tipo, ambiente, status, competencia, chave, emitente, numero, valor, mensagem,
       xmlBase64 IS NOT NULL AS temXml FROM varejo_fiscal_documentos WHERE restauranteId=? AND competencia=?
       ORDER BY created_at DESC, id DESC LIMIT 200`, [store, month]),
-    pool.execute(`SELECT p.id, p.numeroPedido AS numero, p.pagoEm AS data,
+    pool.execute(`SELECT p.id, p.numeroPedido AS numero, COALESCE(p.pagoEm,p.fechadoEm,p.criadoEm) AS data,
        COALESCE(NULLIF(p.total,0),p.valorPago,0) AS total, p.formaPagamento,
-       d.status, d.ambiente, d.competencia AS competenciaFiscal
+       d.status, d.provedor, d.ambiente, d.competencia AS competenciaFiscal
        FROM pedidos p LEFT JOIN varejo_fiscal_documentos d ON d.restauranteId=p.restaurante AND d.vendaId=p.id AND d.ambiente=?
-       WHERE p.restaurante=? AND p.origem=? AND p.statusPagamento='pago'
+       WHERE p.restaurante=? AND p.origem=? AND (p.statusPagamento='pago' OR (p.origem='balcao' AND p.statusPagamento='a_receber' AND JSON_EXTRACT(p.pagamento,'$.contaReceberId') IS NOT NULL))
        AND (p.status IS NULL OR p.status NOT IN ('cancelado','cancelada'))
-       AND COALESCE(NULLIF(LEFT(p.dataOperacional,7),''),DATE_FORMAT(p.pagoEm,'%Y-%m'))=?
-       ORDER BY p.pagoEm DESC, p.id DESC LIMIT 200`, [cfg.mode, store, origin, month]),
+       AND COALESCE(NULLIF(LEFT(p.dataOperacional,7),''),DATE_FORMAT(COALESCE(p.pagoEm,p.fechadoEm,p.criadoEm),'%Y-%m'))=?
+       ORDER BY COALESCE(p.pagoEm,p.fechadoEm,p.criadoEm) DESC, p.id DESC LIMIT 200`, [cfg.mode, store, origin, month]),
     pool.execute(`SELECT COUNT(*) AS vendas, COALESCE(SUM(COALESCE(NULLIF(total,0),valorPago,0)),0) AS total,
       COUNT(CASE WHEN NOT EXISTS (SELECT 1 FROM varejo_fiscal_documentos d WHERE d.restauranteId=p.restaurante
-        AND d.vendaId=p.id AND d.ambiente='homologacao' AND d.status='autorizada') THEN 1 END) AS semAutorizacao
-      FROM pedidos p WHERE restaurante=? AND origem=? AND statusPagamento='pago'
+        AND d.vendaId=p.id AND d.ambiente=? AND d.status='autorizada') THEN 1 END) AS semAutorizacao
+      FROM pedidos p WHERE restaurante=? AND origem=? AND (statusPagamento='pago' OR (p.origem='balcao' AND p.statusPagamento='a_receber' AND JSON_EXTRACT(p.pagamento,'$.contaReceberId') IS NOT NULL))
       AND (p.status IS NULL OR p.status NOT IN ('cancelado','cancelada'))
-      AND COALESCE(NULLIF(LEFT(p.dataOperacional,7),''),DATE_FORMAT(p.pagoEm,'%Y-%m'))=?`, [store, origin, month]),
+      AND COALESCE(NULLIF(LEFT(p.dataOperacional,7),''),DATE_FORMAT(COALESCE(p.pagoEm,p.fechadoEm,p.criadoEm),'%Y-%m'))=?`, [cfg.mode, store, origin, month]),
   ]);
   return { ambiente: cfg.mode, provedor: cfg.provider, aviso: cfg.warning, resumo: summaryResult[0][0],
     documentos: documentsResult[0].map((row) => publicDocument({ ...row, xmlBase64: row.temXml })), vendas: salesResult[0] };
@@ -125,7 +125,7 @@ async function setProductTax(store, productId, input, origin = 'varejo') {
     const scope={_id:productId,restaurante:store,ativo:true,...(origin==='varejo'&&{unidadeVenda:{$in:['kg','un']}})};
     const current=await Produto.findOne(scope).lean();
     if(!current)throw fail(404,'Produto da loja não encontrado.');
-    const fields=origin==='varejo'?require('./varejoCadastroFiscal').fiscalValues(input,current.fiscalVarejo||{}):taxFields(input);
+    const fields=require('./varejoCadastroFiscal').fiscalValues(input,current.fiscalVarejo||{});
     const updated=await Produto.findOneAndUpdate(scope,{$set:{fiscalVarejo:fields}},{new:true});
     if (!updated) throw fail(404, 'Produto da loja não encontrado.');
     return { id: updated._id, nome: updated.nome, fiscal: updated.fiscalVarejo };
@@ -239,9 +239,9 @@ async function downloadXml(store, documentId) {
 
 async function downloadDanfe(store, documentId) {
   const row = await Document.findOne({ _id: documentId, restauranteId: store, tipo: 'saida',
-    ambiente: 'homologacao', status: 'autorizada' }).lean();
+    status: { $in:['autorizada','contingencia'] } }).lean();
   if (!row?.xmlBase64) throw fail(404, 'DANFE indisponível. Consulte a autorização e o XML.');
-  if (row.provedor === 'smartdfe') {
+  if (['smartdfe','native'].includes(row.provedor)) {
     if (!row.danfeBase64) throw fail(404, 'DANFE ainda indisponível. Consulte a emissão novamente.');
     return { bytes: Buffer.from(row.danfeBase64, 'base64'), name: `DANFE-${row.chave}.pdf` };
   }

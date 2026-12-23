@@ -1,23 +1,29 @@
 const sandbox = { focus: 'https://homologacao.focusnfe.com.br', elgin: 'https://focusnfe-sandbox.api.veraciti.com.br' };
 const warning = 'NOTA FISCAL EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL';
-const codes = { dinheiro: '01', credito: '03', debito: '04', pix: '20' };
+const codes = { credito_loja:'05', dinheiro: '01', credito: '03', debito: '04', pix: '20' };
 const fail = (message) => Object.assign(new Error(message), { status: 400 });
 const cents = (value) => Math.round(Number(value) * 100);
 const value = (amount) => (amount / 100).toFixed(2);
 
-function taxFields(input) {
+function taxFields(input, options = {}) {
   const config = Object.fromEntries(['ncm', 'cest', 'cfop', 'origem', 'csosn', 'pis', 'cofins']
     .map((key) => [key, String(input?.[key] ?? '').trim()]));
-  if (!/^\d{8}$/.test(config.ncm) || (config.cest && !/^\d{7}$/.test(config.cest)) ||
-      !/^5\d{3}$/.test(config.cfop) || !/^[0-8]$/.test(config.origem) ||
-      !/^(102|103|300|400)$/.test(config.csosn) || !/^(04|06|07|08|09)$/.test(config.pis) ||
-      !/^(04|06|07|08|09)$/.test(config.cofins)) {
-    throw fail('Confira NCM, CEST, CFOP, origem, CSOSN, CST de PIS e CST de COFINS definidos para o produto.');
-  }
+  const permittedContribution = options.native ? /^(04|06|07|08|09|49|99)$/ : /^(04|06|07|08|09)$/;
+  const checks = {
+    NCM:/^\d{8}$/.test(config.ncm), CEST:!config.cest||/^\d{7}$/.test(config.cest),
+    CFOP:/^5\d{3}$/.test(config.cfop), origem:/^[0-8]$/.test(config.origem),
+    CSOSN:/^(102|103|300|400)$/.test(config.csosn), 'CST PIS':permittedContribution.test(config.pis),
+    'CST COFINS':permittedContribution.test(config.cofins),
+  };
+  const invalid=Object.entries(checks).filter(([,valid])=>!valid).map(([label])=>label);
+  if(invalid.length)throw fail('Confira: '+invalid.join(', ')+'.');
+  if(options.native&&((['49','99'].includes(config.pis)&&Number(input?.pPIS||0)!==0)||
+      (['49','99'].includes(config.cofins)&&Number(input?.pCOFINS||0)!==0)))
+    throw fail('As alíquotas de PIS e COFINS para outras operações precisam de validação fiscal.');
   return config;
 }
 
-function focusPayload(order, catalog, cnpj, timestamp) {
+function focusPayload(order, catalog, cnpj, timestamp, test = true, options = {}) {
   const amount = Number(order.total) > 0 ? order.total : order.valorPago;
   const parts = order.pagamento?.formas || [{ forma: order.formaPagamento, valor: amount }];
   const total = cents(amount);
@@ -29,8 +35,8 @@ function focusPayload(order, catalog, cnpj, timestamp) {
   const items = order.itens.map((item, index) => {
     const product = catalog.get(item.produtoId);
     let tax;
-    try { tax = taxFields(product?.fiscalVarejo); }
-    catch { throw fail(`Complete o cadastro fiscal de ${item.nome}.`); }
+    try { tax = options.restaurantRegime ? require("./restauranteNativeTaxes").classify(product?.fiscalVarejo, options.restaurantRegime) : taxFields(product?.fiscalVarejo, options); }
+    catch (error) { throw fail(`${item.nome}: ${error.message}`); }
     const bruto = cents(item.subtotal);
     const liquid = item.totalLiquidoCentavos ?? bruto;
     if (!['kg', 'un'].includes(item.unidadeVenda) || !(Number(item.quantidade) > 0) ||
@@ -39,12 +45,13 @@ function focusPayload(order, catalog, cnpj, timestamp) {
     }
     const unit = item.unidadeVenda.toUpperCase();
     return {
-      numero_item: index + 1, codigo_produto: item.produtoId, descricao: index === 0 ? warning : item.nome,
+      numero_item: index + 1, codigo_produto: item.produtoId, descricao: test && index === 0 ? warning : item.nome,
       codigo_ncm: tax.ncm, ...(tax.cest && { cest: tax.cest }), cfop: tax.cfop,
       unidade_comercial: unit, unidade_tributavel: unit, quantidade_comercial: item.quantidade, quantidade_tributavel: item.quantidade,
       valor_unitario_comercial: item.preco, valor_unitario_tributavel: item.preco, valor_bruto: value(bruto),
       ...(bruto !== liquid && { valor_desconto: value(bruto - liquid) }), icms_origem: tax.origem,
       icms_situacao_tributaria: tax.csosn, pis_situacao_tributaria: tax.pis, cofins_situacao_tributaria: tax.cofins,
+      ...(options.restaurantRegime && {nativeTax:tax, nomeOriginal:item.nome}),
     };
   });
   const gross = items.reduce((sum, item) => sum + cents(item.valor_bruto), 0);

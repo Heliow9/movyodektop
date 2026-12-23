@@ -12,4 +12,25 @@ async function withMysqlConnection(connection, run) {
   });
 }
 
-module.exports = { currentMysqlConnection, withMysqlConnection, withoutMysqlConnection };
+async function inStoreTransaction(store, run) {
+  const { pool } = require("./mysql");
+  async function locked() {
+    await pool.execute("SELECT id FROM restaurantes WHERE id=? FOR UPDATE", [store]);
+    return run();
+  }
+  if (currentMysqlConnection()) return locked();
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const result = await withMysqlConnection(connection, locked);
+    await connection.commit();
+    return result;
+  } catch(error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+module.exports = { currentMysqlConnection, withMysqlConnection, withoutMysqlConnection, inStoreTransaction };

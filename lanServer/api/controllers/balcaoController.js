@@ -399,6 +399,7 @@ function sumPagamentosConfirmados(pedido) {
 }
 
 function recalcPagamentoPedido(pedido) {
+  if (pedido.pagamento?.contaReceberId) return {total:Number(pedido.valorTotal),pago:Number(pedido.valorPago),pendente:0};
   const bruto = calcularTotalBrutoPedido(pedido);
   const desconto = Math.min(getDescontoPedido(pedido), bruto);
   const total = round2(Math.max(0, bruto - desconto));
@@ -441,6 +442,7 @@ function recalcPagamentoPedido(pedido) {
  * ✅ fecha pedido balcão (sem mesa pra liberar)
  */
 async function fecharPedidoGenerico({ req, pedido }) {
+  if (pedido.pagamento?.contaReceberId) return {pedido,...recalcPagamentoPedido(pedido)};
   const agora = new Date();
 
   if (!pedido.fechadoEm) pedido.fechadoEm = agora;
@@ -799,6 +801,8 @@ exports.adicionarItensBalcao = async (req, res) => {
       return res.status(403).json({ code: "RESTAURANTE_MISMATCH" });
     }
 
+    if (pedido.pagamento?.contaReceberId) return res.status(409).json({message:"Pedido já lançado na conta mensalista."});
+
     // ✅ Se o garçom adicionou itens no balcão, mantém a venda vinculada ao turno dele.
     {
       const g = getGarcomFromReq(req);
@@ -860,6 +864,95 @@ exports.adicionarItensBalcao = async (req, res) => {
 /* =========================
    PAGAMENTO PARCIAL (dinheiro/cartão)
 ========================= */
+async function extratoMensalistaBalcao(store,cliente,contaId) {
+  const {pool}=require("../db/mysql");
+  const clienteId=String(cliente._id || cliente.id);
+  const [contas] = await pool.execute("SELECT c.id,c.descricao,c.valorOriginal,c.saldo,DATE_FORMAT(COALESCE(p.criadoEm,c.created_at),'%d/%m/%Y %H:%i') dataCompra,DATE_FORMAT(c.vencimento,'%d/%m/%Y') vencimento FROM contas_receber c LEFT JOIN pedidos p ON p.id=c.pedidoId AND p.restaurante=c.restauranteId WHERE c.restauranteId=? AND c.clienteMensalistaId=? AND c.status<>'cancelada' AND c.saldo>0 ORDER BY COALESCE(p.criadoEm,c.created_at),c.id",[store,clienteId]);
+  return {cliente:{id:clienteId,nome:cliente.nome},contaAtualId:contaId,contas};
+}
+
+exports.extratoMensalistaBalcao = async (req,res) => {
+  try {
+    const pedido=await assertPedidoDoRestaurante(req,req.params.pedidoId);
+    const link=pedido.pagamento || {};
+    if (!link.contaReceberId) return res.status(404).json({message:"Pedido sem conta mensalista."});
+    const cliente=await require("../models/ClienteMensalista").findOne({_id:link.clienteMensalistaId,restauranteId:req.restauranteId});
+    if(!cliente) return res.status(404).json({message:"Mensalista não encontrado."});
+    return res.json(await extratoMensalistaBalcao(String(req.restauranteId),cliente,link.contaReceberId));
+  } catch(error) {return res.status(error.status || 500).json({message:error.message});}
+};
+
+exports.listarMensalistasBalcao = async (req,res) => {
+  try {
+    if(String(req.params.restauranteId)!==String(req.restauranteId)) return res.sendStatus(403);
+    const {pool}=require("../db/mysql");
+    const [clientes]=await pool.execute("SELECT c.id,c.nome,COALESCE(SUM(CASE WHEN cr.status<>'cancelada' THEN cr.saldo ELSE 0 END),0) saldoDevedor FROM clientes_mensalistas c LEFT JOIN contas_receber cr ON cr.restauranteId=c.restauranteId AND cr.clienteMensalistaId=c.id WHERE c.restauranteId=? AND c.status='ativo' GROUP BY c.id,c.nome ORDER BY c.nome",[req.restauranteId]);
+    return res.json({clientes});
+  } catch(error) {return res.status(500).json({message:"Não foi possível carregar os mensalistas."});}
+};
+
+async function registrarMensalistaBalcao(req, pedidoId) {
+  const { inStoreTransaction } = require("../db/transactionContext");
+  const Cliente = require("../models/ClienteMensalista");
+  const Conta = require("../models/ContaReceber");
+  const {pool} = require("../db/mysql");
+  const {formatOperationalDateISO} = require("../utils/operationalDateTime");
+  const store = String(req.restauranteId || "");
+  const clienteId = String(req.body.clienteMensalistaId || "");
+  const fail = (status,message) => { throw Object.assign(new Error(message),{status}); };
+  if (!store || !clienteId) fail(400,"Selecione um cliente mensalista.");
+  return inStoreTransaction(store, async () => {
+    const pedido = await assertPedidoDoRestaurante(req,pedidoId);
+    if (String(pedido.restaurante) !== store || pedido.origem !== "balcao") fail(403,"Pedido de balcão inválido.");
+    const cliente = await Cliente.findOne({_id:clienteId,restauranteId:store});
+    if (!cliente) fail(404,"Cliente mensalista não encontrado.");
+    let contaId = pedido.pagamento?.contaReceberId;
+    if (String(pedido.status).startsWith("cancelad")) fail(409,"Pedido cancelado.");
+    if (contaId) {
+      if (pedido.pagamento.clienteMensalistaId !== clienteId) fail(409,"Pedido já vinculado a outro cliente.");
+    } else {
+      if (cliente.status !== "ativo") fail(409,"Cliente mensalista inativo.");
+      if (["pago","em_producao","em_entrega","entregue","finalizado","concluido"].includes(pedido.status)) fail(409,"Pedido já finalizado.");
+      if ((pedido.pagamentos || []).some(p => p.status === "pendente")) fail(409,"Resolva o pagamento pendente antes de lançar a prazo.");
+      const bruto = calcularTotalBrutoPedido(pedido);
+      const desconto = Math.min(bruto, Math.max(0,round2(toNum(req.body.descontoValor ?? getDescontoPedido(pedido)))));
+      const total = round2(bruto-desconto);
+      const pago = sumPagamentosConfirmados(pedido);
+      const saldo = round2(total-pago);
+      if (saldo <= 0 || Math.abs(round2(toNum(req.body.valor))-saldo)>0.009) fail(409,"O saldo do pedido mudou. Confira o valor e tente novamente.");
+      const [[debt]] = await pool.execute("SELECT COALESCE(SUM(saldo),0) saldo FROM contas_receber WHERE restauranteId=? AND clienteMensalistaId=? AND status<>'cancelada' AND saldo>0",[store,clienteId]);
+      if (Number(cliente.limiteCredito)>0 && round2(Number(debt.saldo)+saldo)>Number(cliente.limiteCredito)) fail(409,"Limite de crédito excedido.");
+      const caixa = await exigirCaixaAberto(store);
+      await vincularPedidoAoCaixa(pedido,caixa);
+      const today = formatOperationalDateISO();
+      const [year,month,day] = today.split("-").map(Number);
+      const dueDay = Math.max(1,Math.min(31,Number(cliente.diaVencimento)||10));
+      const target = new Date(Date.UTC(year,month-1+(day>dueDay?1:0),1));
+      const last = new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
+      target.setUTCDate(Math.min(dueDay,last));
+      const vencimento = target.toISOString().slice(0,10);
+      const conta = await Conta.create({restauranteId:store,clienteMensalistaId:clienteId,pedidoId:String(pedido._id),descricao:"Pedido "+(pedido.numeroPedido || pedidoId),competencia:vencimento.slice(0,7),valorOriginal:saldo,saldo,vencimento:vencimento+"T12:00:00-03:00",status:"em_aberto",criadoPor:req.userId || store});
+      contaId = String(conta._id);
+      pedido.pagamento = {...pedido.pagamento,clienteMensalistaId:clienteId,contaReceberId:contaId,valorMensalista:saldo};
+      pedido.formaPagamento = pedido.formadePagamento = "Mensalista";
+      pedido.totalBruto = bruto;
+      pedido.descontoValor = pedido.valorDesconto = desconto;
+      pedido.total = pedido.valorTotal = total;
+      pedido.valorPago = pago;
+      pedido.valorPendente = 0;
+      pedido.status = "em_producao";
+      pedido.statusPagamento = "a_receber";
+      pedido.fechadoEm = pedido.emProducaoEm = new Date();
+      pedido.pagamentos = [...(pedido.pagamentos || []),{metodo:"mensalista",status:"a_receber",valor:saldo,clienteMensalistaId:clienteId,contaReceberId:contaId}];
+      await registrarPagamentosConfirmadosNoCaixa({pedido,caixa,restauranteId:store});
+      await pedido.save();
+      await require("../services/estoque/baixarPorPedido").baixarEstoquePorPedido({restauranteId:store,pedidoId:String(pedido._id),itensPedido:pedido.itens || [],actorId:req.userId || store});
+      await recalcularCaixa(caixa._id || caixa.id);
+    }
+    return {ok:true,fechado:true,pedido,total:pedido.valorTotal,pago:pedido.valorPago,pendente:0,extrato:await extratoMensalistaBalcao(store,cliente,contaId)};
+  });
+}
+
 exports.registrarPagamentoBalcao = async (req, res) => {
   const paymentRequestId = getIdempotencyKey(req);
   let releaseOperation = () => {};
@@ -867,6 +960,15 @@ exports.registrarPagamentoBalcao = async (req, res) => {
     const { pedidoId } = req.params;
     const { metodo, valor, obs } = req.body;
     releaseOperation = await acquireOperationLock(paymentRequestId ? `pagamento:${pedidoId}:${paymentRequestId}` : "");
+
+    if (String(metodo || "").toLowerCase() === "mensalista") {
+      const output = await registrarMensalistaBalcao(req, pedidoId);
+      if (req.io) {
+        const room = "restaurante-" + String(output.pedido.restaurante);
+        for (const event of ["pedidoAtualizado","balcaoAtualizado","novoPedido"]) req.io.to(room).emit(event, output.pedido);
+      }
+      return res.json(output);
+    }
 
     const pagamentoNormalizado = normalizarMetodoPagamentoBalcao(metodo || req.body?.formaPagamento || req.body?.formadePagamento);
     if (!pagamentoNormalizado) {
@@ -882,6 +984,7 @@ exports.registrarPagamentoBalcao = async (req, res) => {
     const pedido = await assertPedidoDoRestaurante(req, pedidoId);
 
     if (!pedido) return res.status(404).json({ message: "Pedido não encontrado." });
+    if (pedido.pagamento?.contaReceberId) return res.status(409).json({message:"Pedido já lançado na conta mensalista. Receba pelo Financeiro."});
 
     if (paymentRequestId) {
       const pagamentoExistente = (Array.isArray(pedido.pagamentos) ? pedido.pagamentos : []).find((pagamento) =>

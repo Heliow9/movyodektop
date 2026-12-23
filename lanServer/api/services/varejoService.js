@@ -1,7 +1,8 @@
 const { createHash } = require('node:crypto');
 const { pool } = require('../db/mysql');
-const { currentMysqlConnection, withMysqlConnection } = require('../db/transactionContext');
+const { inStoreTransaction } = require('../db/transactionContext');
 const Produto = require('../models/Produto');
+const Restaurante = require('../models/Restaurante');
 const Insumo = require('../models/Insumo');
 const Movimento = require('../models/MovimentoEstoque');
 const Pedido = require('../models/Pedido');
@@ -16,26 +17,6 @@ const payments = new Set(['dinheiro', 'pix', 'debito', 'credito']);
 const idPattern = /^[0-9a-f]{24}$/;
 const saleKeyPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
-
-async function inStoreTransaction(store, run) {
-  async function locked() {
-    await pool.execute('SELECT id FROM restaurantes WHERE id=? FOR UPDATE', [store]);
-    return run();
-  }
-  if (currentMysqlConnection()) return locked();
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    const value = await withMysqlConnection(connection, locked);
-    await connection.commit();
-    return value;
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-}
 
 async function retailProduct(store, id) {
   const found = idPattern.test(id) && await Produto.findOne({
@@ -126,6 +107,7 @@ function receipt(order) {
     devolvido: Number(order.pagamento?.devolvidoCentavos || 0) / 100,
     quantidadesDevolvidas: order.pagamento?.quantidadesDevolvidas || {},
     trocaDe: order.pagamento?.trocaDe,
+    emitirNfce: order.pagamento?.emitirNfce === true,
     itens: order.itens, data: order.pagoEm, operador: order.recebidoPorNome };
 }
 
@@ -216,6 +198,8 @@ async function checkout(store, input, operator, device, actor) {
     }
     const change = cash ? (recebidoCentavos - cash) / 100 : 0;
     const date = new Date();
+    const company = await Restaurante.findById(store).lean();
+    const fiscalConfig = company?.configVarejo || {};
     const order = await Pedido.create({
       restaurante: store, origem: 'varejo', canalVenda: 'varejo', clientRequestId: requestId,
       numeroPedido: idOperacao.slice(0, 8).toUpperCase(), itens: items, total: totalCentavos / 100,
@@ -226,6 +210,7 @@ async function checkout(store, input, operator, device, actor) {
       recebidoPor: operator?.id || null, recebidoPorNome: operator?.nome || caixa.operadorNome,
       dataOperacional: caixa.dataOperacional,
       pagamento: { recebido: recebidoCentavos / 100, troco: change, assinatura: signed,
+        emitirNfce: fiscalConfig.emitirNfceAutomaticamente === true, ambienteNfce: fiscalConfig.ambiente === 'producao' ? 'producao' : 'homologacao',
         formas: parts.map(({ forma, centavos }) => ({ forma, valor: centavos / 100 })),
         ...(exchange && { trocaDe: exchange.detalhes.resultado.numero, devolucaoId: trocaId }),
         ...(approver && { autorizadorDesconto: approver }) },

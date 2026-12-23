@@ -10,6 +10,7 @@ const { withMysqlConnection } = require("../db/transactionContext");
 const { createOperationalRegistration } = require("./operationalRegistration");
 
 const commands = [
+  "financeiro.cliente", "financeiro.conta", "financeiro.receber", "financeiro.cancelar",
   "balcao.abrir", "balcao.adicionar", "balcao.pagamento", "balcao.fechar",
   "comanda.abrir", "comanda.adicionar", "comanda.pagamento", "comanda.fechar",
   "caixa.abrir", "caixa.movimento", "caixa.fechar", "estoque.movimento",
@@ -127,6 +128,7 @@ function createOperationalSyncRuntime({ pool, cloudConfig, storeConfig }) {
   return {
     async initialize() {
       await repository.initialize();
+      await rows.installCapture({writer,tables:["clientes_mensalistas","contas_receber","recebimentos_conta"]});
       await rows.checkWriterFence(writer);
       if(ingressProtocol===2) await externalIngress.initialize();
       const state = await reconcileAuthority(await journal.authority(restaurantId));

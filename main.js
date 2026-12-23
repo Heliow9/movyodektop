@@ -27,6 +27,7 @@ const { readInstallationDiagnostics } = require("./installationDiagnostics.cjs")
 const { discoverReplacement, requestServer } = require("./terminalRecovery.cjs");
 const { createCloudLicense } = require("./cloudLicense.cjs");
 const retailScale = require("./retailScale.cjs");
+const { smartDFeTerminal } = require("./smartDFeTerminal.cjs");
 const os = require("os");
 const { execFile } = require("child_process");
 const Store = require("electron-store").default;
@@ -70,6 +71,10 @@ function checkScaleSender(event) {
   if (process.platform !== "win32" || event.sender !== mainWindow?.webContents ||
       event.senderFrame !== event.sender.mainFrame) throw new Error("Balança disponível no MV Sistemas Desktop para Windows.");
 }
+ipcMain.handle("fiscal:smartdfe", (event, command) => {
+  checkScaleSender(event);
+  return smartDFeTerminal(command);
+});
 ipcMain.handle("varejo:scale-ports", (event) => {
   checkScaleSender(event);
   return retailScale.listPorts(scaleFolder());
@@ -353,6 +358,7 @@ async function createWindow() {
         contextIsolation: true,
         sandbox: false,
         webviewTag: false,
+        plugins: true, // Visualizador PDF do Chromium para o DANFE.
       },
     });
 

@@ -1,4 +1,6 @@
 import { enviarParaImpressao } from "../utils/enviarImpressao";
+import { api } from "./api";
+import { printMensalistaReceipt } from "./mensalistaReceipt";
 import { printJobKey } from "./printProfiles";
 
 const KEY = "movyoPrintQueueV3";
@@ -206,11 +208,18 @@ export async function processPrintQueue() {
       items[index] = { ...job, status: "processando", iniciadoEm: new Date().toISOString() };
       write(items);
       try {
-        const result = await enviarParaImpressao(job.pedido, {
-          ...(job.options || {}),
-          destinationId: job.destinationId,
-          jobKey: job.jobKey,
-        });
+        let result;
+        if (job.destinationId === "extrato_mensalista") {
+          const extrato = job.options?.extrato || (await api.get("/api/balcao/"+job.pedidoId+"/extrato-mensalista")).data;
+          await printMensalistaReceipt(extrato,job.options?.nomeRestaurante,{printerName:job.options?.printerName,paperWidth:job.options?.paperWidth});
+          result = {ok:true};
+        } else {
+          result = await enviarParaImpressao(job.pedido, {
+            ...(job.options || {}),
+            destinationId: job.destinationId,
+            jobKey: job.jobKey,
+          });
+        }
         items = read();
         const currentIndex = items.findIndex((item) => item.jobId === job.jobId);
         if (currentIndex >= 0) {

@@ -59,6 +59,8 @@ import axios from "axios";
 import QRCode from "react-qr-code";
 
 import { usePedidos } from "../contexts/PedidosContext";
+import { enqueuePrint } from "../services/printQueue";
+import { getAutomaticPrintJobs } from "../services/printProfiles";
 import { enviarParaImpressao, enviarParaImpressaoCozinha } from "../utils/enviarImpressao";
 import useHorarioFuncionamento from "../hooks/useHorarioFuncionamento";
 import { fetchMe, fetchPedidos, fetchCaixaAtual, fetchEntregadores } from "../services/api";
@@ -2028,7 +2030,7 @@ export default function Home() {
 
       setSnackbar({
         open: true,
-        message: `✅ Pedido #${pedidoCode(p)} quitado e enviado para produção!`,
+        message: `✅ Pedido #${pedidoCode(p)} ${p.pagamento?.contaReceberId ? "lançado a receber" : "quitado"} e enviado para produção!`,
         severity: "success",
       });
     },
@@ -2318,6 +2320,10 @@ export default function Home() {
           destinationId: "cliente",
           forceReprint: true,
         });
+        if(pedido.pagamento?.contaReceberId){
+          const extrato=getAutomaticPrintJobs(pedido,{restauranteId,nomeRestaurante,logoUrl,forcePrint:true}).find(job=>job.destinationId==="extrato_mensalista");
+          if(extrato) await enqueuePrint(extrato.pedido,{...extrato.options,forceReprint:true},"reimpressao-mensalista");
+        }
         setSnackbar({ open: true, message: "Impressão confirmada pelo serviço.", severity: "success" });
       } catch (error) {
         setSnackbar({ open: true, message: error?.message || "Falha ao imprimir.", severity: "error" });
@@ -2328,7 +2334,9 @@ export default function Home() {
 
   useEffect(() => {
     (async () => {
-      const session = (await window.electron?.obterSessao?.()) ?? null;
+      const session = (await window.electron?.obterSessao?.()) ??
+        (import.meta.env.DEV && window.location.hostname === "127.0.0.1"
+          ? { restauranteId: localStorage.getItem("_id") } : null);
       if (!session?.restauranteId) return;
       let allowWhatsapp = false;
 

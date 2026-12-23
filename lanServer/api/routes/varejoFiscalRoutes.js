@@ -4,6 +4,7 @@ const fiscal = require('../services/varejoFiscal');
 const { closingZip } = require('../services/varejoFiscalFechamento');
 const cert = require('../services/varejoFiscalCertificado');
 const smartConfig = require('../services/restauranteSmartDfeConfig');
+const native = require('../services/varejoSmartDFeNative');
 
 const fiscalRouter = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: {
@@ -48,6 +49,10 @@ fiscalRouter.post('/certificado', (req, res, next) => {
 }, action(async (req, res, store) => res.set('Cache-Control', 'no-store').json(await cert.save(store, req.file, req.body?.senha))));
 fiscalRouter.get('/produtos', action(async (req, res, store) => res.json(await fiscal.catalogFiscal(store, req.fiscalOrigin))));
 fiscalRouter.put('/produtos/:id', action(async (req, res, store) => res.json(await fiscal.setProductTax(store, req.params.id, req.body, req.fiscalOrigin))));
+fiscalRouter.post('/nfce/:vendaId/nativo/preparar', action(async (req,res,store) =>
+  res.json(await native.prepare(store,req.params.vendaId,req.fiscalOrigin,req.body))));
+fiscalRouter.post('/nfce/:vendaId/nativo/resultado', action(async (req,res,store) =>
+  res.json(await native.finish(store,req.params.vendaId,req.fiscalOrigin,req.body))));
 fiscalRouter.post('/nfce/:vendaId/emitir', action(async (req, res, store) => res.json(await fiscal.issue(store, req.params.vendaId, 'emitir', {}, req.fiscalOrigin))));
 fiscalRouter.post('/nfce/:vendaId/consultar', action(async (req, res, store) => res.json(await fiscal.issue(store, req.params.vendaId, 'consultar', {}, req.fiscalOrigin))));
 fiscalRouter.post('/xml', fiscalUpload, action(async (req, res, store) => res.json(await fiscal.archiveIncoming(store, req.file?.buffer))));

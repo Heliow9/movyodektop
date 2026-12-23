@@ -11,6 +11,9 @@ const managed = {
   insumos: "restauranteId",
   movimentos_estoque: "restauranteId",
   audit_logs: "restauranteId",
+  clientes_mensalistas: "restauranteId",
+  contas_receber: "restauranteId",
+  recebimentos_conta: "restauranteId",
 };
 const events = [
   { name: "INSERT", before: null, after: "NEW" },

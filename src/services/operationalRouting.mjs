@@ -1,5 +1,10 @@
 const identifier = "[a-f0-9]{24}";
 const pilotWrites = [
+  [new RegExp(`^/api/financeiro/${identifier}/clientes/?$`), "financeiro.cliente"],
+  [new RegExp(`^/api/financeiro/${identifier}/clientes/${identifier}/?$`), "financeiro.cliente", "put"],
+  [new RegExp(`^/api/financeiro/${identifier}/contas/?$`), "financeiro.conta"],
+  [new RegExp(`^/api/financeiro/${identifier}/contas/${identifier}/receber/?$`), "financeiro.receber"],
+  [new RegExp(`^/api/financeiro/${identifier}/contas/${identifier}/cancelar/?$`), "financeiro.cancelar"],
   [new RegExp(`^/api/pedidos/status/${identifier}/?$`), "pedido.status", "put"],
   [new RegExp(`^/api/pedidos/${identifier}/cancelar/?$`), "pedido.cancelar"],
   [new RegExp(`^/api/pedidos/${identifier}/itens/[^/]+/cozinha/pronto/?$`), "pedido.cozinha.pronto", "put"],
@@ -27,8 +32,14 @@ const pilotWrites = [
   [/^\/api\/restaurantes\/varejo\/vendas\/?$/, "varejo.venda"],
   [/^\/api\/restaurantes\/varejo\/estoque\/?$/, "varejo.estoque"],
 ];
-const safeReads = /^\/api\/(?:pedidos|mesas|balcao|caixa|estoque|produtos|categorias|produto-extras|restaurantes\/varejo\/(?:produtos|caixa|vendas|estoque|financeiro)|garcons\/app(?:\/pedido|\/pedidos|\/mesas|\/mesa|\/resumo|\/balcao))(?:\/|$)/;
+const safeReads = /^\/api\/(?:pedidos|mesas|balcao|caixa|financeiro|estoque|produtos|categorias|produto-extras|restaurantes\/varejo\/(?:produtos|caixa|vendas|estoque|financeiro)|garcons\/app(?:\/pedido|\/pedidos|\/mesas|\/mesa|\/resumo|\/balcao))(?:\/|$)/;
 const providerPath = /\/(?:pix|status-pix|pix-status)(?:\/|$)/i;
+
+export function shouldReactivateStore(role,restaurantId,state) {
+  return role === "server" && state?.status === 200 && state.data?.side === "cloud" &&
+    String(state.data.restaurantId) === String(restaurantId) && state.data.holder === "cloud" &&
+    state.data.registered === true;
+}
 
 export function storeOrigin(value, allowLoopback = false) {
   if (!value) return "";

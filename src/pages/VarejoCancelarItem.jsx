@@ -13,7 +13,7 @@ export default function VarejoCancelarItem({ item, onClose, onConfirmed }) {
     setError("");
     try {
       const { data } = await api.post("/api/restaurantes/varejo/itens/cancelar", {
-        pin, idLinha: item.idLinha, produtoId: item.product.id, quantidadeBase: item.grams || 1,
+        pin, idLinha: item.idLinha, produtoId: item.product.id, quantidadeBase: item.grams || item.units || 1,
       });
       if (!data.autorizado || data.idLinha !== item.idLinha) throw new Error("O servidor não confirmou esta autorização.");
       onConfirmed(item.idLinha);

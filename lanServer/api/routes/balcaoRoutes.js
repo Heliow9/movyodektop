@@ -3,6 +3,7 @@ const express = require("express");
 const router = express.Router();
 const balcaoController = require("../controllers/balcaoController");
 const authRestaurante = require("../middlewares/authRestaurante");
+const checkPermissao = require("../middlewares/checkPermissao");
 const matchRestaurante = require("../middlewares/requireRestaurantMatch");
 const { requirePlanFeature } = require("../middlewares/requirePlanFeature");
 const { guardedOperation } = require("../middlewares/guardedOperations");
@@ -13,6 +14,8 @@ router.use(authRestaurante, matchRestaurante);
 // =====================
 
 // listar pedidos do balcão do restaurante (abertos / em andamento)
+router.get("/restaurante/:restauranteId/mensalistas",checkPermissao("adicionarItem"),balcaoController.listarMensalistasBalcao);
+router.get("/:pedidoId/extrato-mensalista",checkPermissao("adicionarItem"),balcaoController.extratoMensalistaBalcao);
 router.get("/restaurante/:restauranteId/abertos", balcaoController.listarPedidosBalcaoAbertos);
 
 // abrir um pedido no balcão

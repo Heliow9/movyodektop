@@ -178,7 +178,9 @@ async function registrarMovimentoVenda({ pedido, pagamento, caixa, restauranteId
   if (!pedido || !caixa) return null;
   const caixaId = String(caixa._id || caixa.id || '');
   const pedidoId = String(pedido._id || pedido.id || '');
-  const forma = normalizeFormaPagamento(pagamento?.metodo || pagamento?.formaPagamento || pedido?.formaPagamento || pedido?.formadePagamento);
+  const metodo = pagamento?.metodo || pagamento?.formaPagamento || pedido?.formaPagamento || pedido?.formadePagamento;
+  if (String(metodo || '').toLowerCase()==='mensalista' || (!pagamento && pedido?.pagamento?.contaReceberId)) return null;
+  const forma = normalizeFormaPagamento(metodo);
   const valor = round2(toNum(pagamento?.valor ?? pedido?.valorPago ?? totalPedido(pedido)));
   const referenciaPagamento = String(
     pagamento?.mpPaymentId || pagamento?.paymentId || pagamento?.idPagamento || ''
@@ -251,6 +253,7 @@ async function registrarMovimentoVenda({ pedido, pagamento, caixa, restauranteId
       pedidoId,
       referenciaPagamento: referenciaPagamento || null,
       descricao: `Pedido ${pedido.numeroPedido || pedidoId}`.trim(),
+      data: pagamento?.recebidoEm || pagamento?.confirmadoEm || pedido.pagoEm || new Date(),
     });
   } catch (error) {
     // Duas instâncias podem passar pelo SELECT ao mesmo tempo. O índice único é
@@ -275,10 +278,14 @@ async function calcularTotaisCaixa(caixaId) {
   // atravessar a meia-noite e outro caixa pode ser aberto no mesmo dia.
   const [movimentosResult, pedidosResult] = await Promise.all([
     queryWithRetry(
-      `SELECT tipo, formaPagamento, COALESCE(SUM(valor), 0) AS total
-         FROM caixa_movimentos
-        WHERE caixaSessaoId = ?
-        GROUP BY tipo, formaPagamento`,
+      `SELECT m.tipo, m.formaPagamento, COALESCE(SUM(m.valor), 0) AS total
+         FROM caixa_movimentos m
+         LEFT JOIN pedidos p ON p.id=m.pedidoId AND p.restaurante=m.restauranteId
+        WHERE m.caixaSessaoId = ?
+          AND NOT (m.tipo IN ('venda','estorno') AND COALESCE(m.origem,'') <> 'contas_receber'
+            AND p.id IS NOT NULL AND COALESCE(p.caixaSessaoId,'')=m.caixaSessaoId
+            AND LOWER(COALESCE(p.status,'')) IN ('cancelado','cancelada','canceled','cancelled','estornado'))
+        GROUP BY m.tipo, m.formaPagamento`,
       [id],
       { label: 'caixa.calcularTotais.movimentos' }
     ),
@@ -288,7 +295,8 @@ async function calcularTotaisCaixa(caixaId) {
           COALESCE(SUM(CASE WHEN
             LOWER(COALESCE(statusPagamento, '')) IN ('pago','paid','approved','aprovado')
             OR LOWER(COALESCE(status, '')) IN ('pago','em_producao','em_entrega','entregue','concluido','finalizado')
-            THEN CASE WHEN COALESCE(total, 0) > 0 THEN total ELSE COALESCE(valorPago, 0) END
+            THEN CASE WHEN LOWER(COALESCE(formaPagamento,''))='mensalista' THEN 0
+              WHEN COALESCE(total, 0) > 0 THEN total ELSE COALESCE(valorPago, 0) END
             ELSE 0 END), 0) AS totalVendasPedidos,
           COALESCE(SUM(CASE WHEN (
             LOWER(COALESCE(statusPagamento, '')) IN ('pago','paid','approved','aprovado')
@@ -383,6 +391,11 @@ async function aplicarTotaisNoCaixa(caixa, totals) {
   return caixa;
 }
 
+const caixaAtualCache = new Map();
+function invalidarCacheCaixa(restauranteId) {
+  if (restauranteId) caixaAtualCache.delete(String(restauranteId));
+}
+
 async function recalcularCaixa(caixaId) {
   const caixa = await CaixaSessao.findById(caixaId);
   if (!caixa) return null;
@@ -392,6 +405,7 @@ async function recalcularCaixa(caixaId) {
   const totals = await calcularTotaisCaixa(caixa._id || caixa.id || caixaId);
   await aplicarTotaisNoCaixa(caixa, totals);
   await caixa.save();
+  invalidarCacheCaixa(caixa.restauranteId);
   return caixa;
 }
 
@@ -407,6 +421,8 @@ async function montarCaixaComTotais(caixa, { reconciliar = true } = {}) {
 }
 
 module.exports = {
+  caixaAtualCache,
+  invalidarCacheCaixa,
   normalizeFormaPagamento,
   getCaixaAberto,
   exigirCaixaAberto,

@@ -1,4 +1,10 @@
 // src/components/PedidoBalcaoModal.jsx
+import { api as fiscalApi } from "../services/api";
+import { retailDeviceId } from "../pages/VarejoCaixa";
+import { smartDFeCall } from "../pages/VarejoFiscal";
+import { enqueuePrint } from "../services/printQueue";
+import { getAutomaticPrintJobs } from "../services/printProfiles";
+import { printFiscalXml } from "../services/fiscalReceipt";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -18,6 +24,7 @@ import {
   FormControlLabel,
   IconButton,
   InputAdornment,
+  MenuItem,
   Paper,
   Radio,
   RadioGroup,
@@ -872,6 +879,18 @@ function ModalPagamentoBalcao({
   const pedidoId = useMemo(() => pedido?._id || pedido?.id || pedido?.pedidoId || "", [pedido]);
 
   const [modo, setModo] = useState("dinheiro");
+  const [mensalistas,setMensalistas] = useState([]);
+  const [mensalistaId,setMensalistaId] = useState("");
+  const [loadingMensalistas,setLoadingMensalistas] = useState(false);
+  useEffect(() => {
+    if (!open || modo !== "mensalista") return;
+    let active = true;
+    setLoadingMensalistas(true);
+    fiscalApi.get("/api/balcao/restaurante/"+localStorage.getItem("_id")+"/mensalistas").then(({data})=>{
+      if(active) setMensalistas(data.clientes || []);
+    }).catch(e=>{if(active) setErroLocal(e.response?.data?.message || "Não foi possível carregar os mensalistas.");}).finally(()=>{if(active)setLoadingMensalistas(false);});
+    return ()=>{active=false;};
+  },[open,modo]);
   const [valor, setValor] = useState("");
   const [obs, setObs] = useState("");
   const [desconto, setDesconto] = useState("");
@@ -901,6 +920,7 @@ function ModalPagamentoBalcao({
     if (!open) return;
 
     setModo("dinheiro");
+    setMensalistaId("");
     setValor("");
     setObs("");
     setDesconto("");
@@ -942,6 +962,18 @@ function ModalPagamentoBalcao({
 
   const postPagamento = async () => {
     if (!pedidoId) return;
+    if (modo === "mensalista") {
+      if (!mensalistaId || pendenteComDesconto<=0) { setErroLocal("Selecione um mensalista e confira o saldo."); return; }
+      setBusy(true);
+      setErroLocal(null);
+      try {
+        const {data} = await fiscalApi.post("/api/balcao/"+pedidoId+"/pagamento",{metodo:"mensalista",clienteMensalistaId:mensalistaId,valor:pendenteComDesconto,descontoValor:descontoNumerico});
+        onPedidoAtualizado?.(data.pedido);
+        await onQuitadoEnviarProducao?.(data.pedido,data.extrato);
+      } catch(e) {setErroLocal(e.response?.data?.message || e.message);}
+      finally {setBusy(false);}
+      return;
+    }
 
     const v = round2(toNumberBR(valor, NaN));
     if (!Number.isFinite(v) || v <= 0) {
@@ -949,11 +981,11 @@ function ModalPagamentoBalcao({
       return;
     }
 
-    const metodo = modo === "cartao" ? "cartao" : "dinheiro";
+    const metodo = modo === "credito" ? "c.credito" : modo === "debito" ? "c.debito" : "dinheiro";
     const basePendente = pendenteComDesconto;
     const valorParaRegistrar = metodo === "dinheiro" && v > basePendente ? basePendente : v;
     const obsFinal = [String(obs || "").trim(), descontoNumerico > 0 ? `Desconto aplicado: ${formatBRL(descontoNumerico)}` : "", metodo === "dinheiro" && v > basePendente ? `Pago em dinheiro: ${formatBRL(v)} • Troco: ${formatBRL(round2(v - basePendente))}` : ""].filter(Boolean).join(" | " );
-    if (metodo === "cartao" && v < MIN_PIX_CARTAO) {
+    if (metodo !== "dinheiro" && v < MIN_PIX_CARTAO) {
       setErroLocal("Para cartão, o valor mínimo é R$ 1,00.");
       return;
     }
@@ -1124,12 +1156,17 @@ function ModalPagamentoBalcao({
 
         <Box sx={{ display: "flex", gap: 1, mb: 2, flexWrap: "wrap" }}>
           <Chip clickable color={modo === "dinheiro" ? "primary" : "default"} variant={modo === "dinheiro" ? "filled" : "outlined"} label="Dinheiro" onClick={() => setModo("dinheiro")} sx={{ fontWeight: 900 }} />
-          <Chip clickable color={modo === "cartao" ? "primary" : "default"} variant={modo === "cartao" ? "filled" : "outlined"} label="Cartão" onClick={() => setModo("cartao")} sx={{ fontWeight: 900 }} />
+          <Chip clickable color={modo === "credito" ? "primary" : "default"} variant={modo === "credito" ? "filled" : "outlined"} label="Crédito" onClick={() => setModo("credito")} sx={{ fontWeight: 900 }} />
+          <Chip clickable color={modo === "debito" ? "primary" : "default"} variant={modo === "debito" ? "filled" : "outlined"} label="Débito" onClick={() => setModo("debito")} sx={{ fontWeight: 900 }} />
+          <Chip clickable color={modo === "mensalista" ? "primary" : "default"} variant={modo === "mensalista" ? "filled" : "outlined"} label="Mensalista" onClick={() => setModo("mensalista")} sx={{fontWeight:900}} />
           <Chip clickable color={modo === "pix" ? "primary" : "default"} variant={modo === "pix" ? "filled" : "outlined"} label="PIX" onClick={() => setModo("pix")} icon={<QrCode2Icon />} sx={{ fontWeight: 900 }} />
         </Box>
 
         <Stack spacing={1.5}>
-          <TextField
+          {modo === "mensalista" ? <><TextField select fullWidth label="Cliente mensalista" value={mensalistaId} onChange={e=>setMensalistaId(e.target.value)} disabled={busy || loadingMensalistas}>
+            {mensalistas.map(c=><MenuItem key={c._id || c.id} value={c._id || c.id}>{c.nome} · Em aberto {formatBRL(Number(c.saldoDevedor || 0))}</MenuItem>)}
+            {!mensalistas.length && <MenuItem disabled value="">Nenhum mensalista ativo</MenuItem>}
+          </TextField><Alert severity="info">Valor a lançar na conta: <b>{formatBRL(pendenteComDesconto)}</b></Alert></> : <TextField
             fullWidth
             label={valorPlaceholder}
             value={valor}
@@ -1138,11 +1175,11 @@ function ModalPagamentoBalcao({
             inputProps={{ inputMode: "decimal" }}
             InputProps={{ startAdornment: <InputAdornment position="start">R$</InputAdornment> }}
             helperText={
-              modo === "pix" || modo === "cartao"
+              modo !== "dinheiro"
                 ? "⚠️ Valor mínimo para PIX/Cartão: R$ 1,00"
                 : "Dinheiro pode ser qualquer valor acima de R$ 0,00"
             }
-          />
+          />}
 
           <TextField
             fullWidth
@@ -1171,7 +1208,7 @@ function ModalPagamentoBalcao({
               disabled={busy}
               sx={{ fontWeight: 950 }}
             >
-              Confirmar pagamento ({modo === "cartao" ? "Cartão" : "Dinheiro"})
+              {modo === "mensalista" ? "Lançar na conta do mensalista" : `Confirmar pagamento (${modo === "credito" ? "Crédito" : modo === "debito" ? "Débito" : "Dinheiro"})`}
             </Button>
           )}
 
@@ -2259,10 +2296,39 @@ export default function PedidoBalcaoModal({
         pedido={balcaoPedidoServidor}
         onPedidoAtualizado={(p) => setBalcaoPedidoServidor(p)}
         onNotify={(msg) => notify(msg, "success")}
-        onQuitadoEnviarProducao={async (pedidoAtual) => {
+        onQuitadoEnviarProducao={async (pedidoAtual,extrato) => {
           await onPedidoQuitado?.(pedidoAtual);
           setBalcaoPayOpen(false);
           closeModal();
+          if (extrato) {
+            try {
+              const jobs=getAutomaticPrintJobs(pedidoAtual,{restauranteId,nomeRestaurante,logoUrl,forcePrint:true});
+              for (const job of jobs) await enqueuePrint(job.pedido,{...job.options,...(job.destinationId==="extrato_mensalista" && {extrato})},"balcao-mensalista");
+              notify("Compra lançada. Vias e extrato adicionados à fila de impressão.");
+            } catch(error) {notify("Compra lançada. Confira a fila de impressão: "+error.message,"warning");}
+          }
+          try {
+            const base = "/api/restaurantes/fiscal";
+            const {data:cfg} = await fiscalApi.get(base+"/smartdfe");
+            if (!cfg.emitirNfceAutomaticamente || !pedidoAtual?._id) return;
+            const terminal = retailDeviceId();
+            const route = base+"/nfce/"+pedidoAtual._id+"/nativo";
+            const {data:prepared} = await fiscalApi.post(route+"/preparar",{action:"emitir",terminal,automatic:true});
+            if (prepared.done) return;
+            let response = null;
+            try { response = await smartDFeCall({command:prepared.command,uuid:prepared.uuid,xml:prepared.xml,chave:prepared.chave}); }
+            catch (error) { console.warn("SmartDFe",error.message); }
+            const {data:result} = await fiscalApi.post(route+"/resultado",{documentId:prepared.documentId,uuid:prepared.uuid,terminal,response},{timeout:90000});
+            if (!["autorizada","contingencia"].includes(result.status)) {
+              notify(result.mensagem || "NFC-e pendente. Consulte o Fiscal.","warning");
+              return;
+            }
+            const {data:xml} = await fiscalApi.get(base+"/xml/"+result.id,{responseType:"text"});
+            await printFiscalXml(xml,{name:localStorage.getItem("impressoraSelecionada") || undefined});
+            notify("NFC-e emitida e enviada para impressora.");
+          } catch (error) {
+            notify("Venda registrada. Fiscal: "+(error.response?.data?.mensagem || error.message),"warning");
+          }
         }}
       />
 

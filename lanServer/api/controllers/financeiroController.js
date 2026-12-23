@@ -273,9 +273,11 @@ exports.cancelarConta = async (req, res) => {
   try {
     const restId = restauranteId(req);
     const conta = await assertConta(req.params.contaId, restId);
+    if (conta.pedidoId) return res.status(409).json({message:'Cancele o pedido vinculado para cancelar esta conta.'});
     const recebimentos = await RecebimentoConta.countDocuments({ contaReceberId: conta._id, status: 'confirmado' });
     if (recebimentos > 0) return res.status(409).json({ message: 'Uma conta com recebimentos não pode ser cancelada.' });
     conta.status = 'cancelada';
+    conta.saldo = 0;
     conta.canceladoEm = new Date();
     conta.canceladoPor = req.userId || null;
     conta.motivoCancelamento = String(req.body.motivo || '').trim();

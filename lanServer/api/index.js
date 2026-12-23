@@ -147,6 +147,8 @@ app.use(compression({
   threshold: Number(process.env.COMPRESSION_THRESHOLD_BYTES || 1024),
 }));
 
+app.use('/api/restaurantes/varejo/fiscal/nfce/:vendaId/nativo/resultado', express.json({limit:'16mb'}));
+app.use('/api/restaurantes/fiscal/nfce/:vendaId/nativo/resultado', express.json({limit:'16mb'}));
 app.use(express.json({
   limit: process.env.JSON_BODY_LIMIT || "1mb",
   verify: (req, _res, buf) => {

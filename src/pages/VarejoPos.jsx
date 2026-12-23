@@ -69,7 +69,7 @@ export function SuspendedSales({ items, suspendKey, onSuspended, onResume, onClo
     setBusy(true);
     setError("");
     const payload = pending || { idOperacao: crypto.randomUUID(), referencia: reference,
-      itens: items.map((item) => ({ produtoId: item.product.id, quantidadeBase: item.grams || 1 })) };
+      itens: items.map((item) => ({ produtoId: item.product.id, quantidadeBase: item.grams || item.units || 1 })) };
     setPending(payload);
     sessionStorage.setItem(suspendKey, JSON.stringify(payload));
     try {

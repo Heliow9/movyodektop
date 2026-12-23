@@ -1,6 +1,6 @@
 {
   "name": "movyo-desktop",
-  "version": "2.2.52",
+  "version": "2.2.53",
   "description": "MV Sistemas — Gestão de pedidos, entregas e operações do restaurante.",
   "author": "MV Sistemas",
   "main": "main.js",
@@ -20,6 +20,7 @@
       "renderer/**/*",
       "main.js",
       "retailScale.cjs",
+      "smartDFeTerminal.cjs",
       "installationConfig.cjs",
       "installationDiagnostics.cjs",
       "terminalRecovery.cjs",

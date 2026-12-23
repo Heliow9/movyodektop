@@ -3,7 +3,7 @@ const { inStoreTransaction } = require('./varejoService');
 
 const fail = (msg) => Object.assign(new Error(msg), { status: 400 });
 const regimes = new Set(['simples','simples_hibrido','simples_excesso','simples_excesso_hibrido','lucro_real','lucro_presumido','mei','normal_pendente_sn','normal_pendente_excesso','normal_pendente_hibrido']);
-const defaults = { regime:'', cnpj:'', razaoSocial:'', nomeFantasia:'', ie:'', im:'', cep:'', logradouro:'', numero:'', complemento:'', bairro:'', municipio:'', codigoMunicipio:'', uf:'', serieNfce:'1', serieNfe:'1', atividadeSN:'', aliquotaIBSSN:'', aliquotaCBSSN:'', vigencia:'2027-01-01', ambiente:'homologacao', margemPadrao:'' };
+const defaults = { regime:'', cnpj:'', razaoSocial:'', nomeFantasia:'', ie:'', im:'', cep:'', logradouro:'', numero:'', complemento:'', bairro:'', municipio:'', codigoMunicipio:'', uf:'', serieNfce:'1', serieNfe:'1', atividadeSN:'', aliquotaIBSSN:'', aliquotaCBSSN:'', vigencia:'2027-01-01', ambiente:'homologacao', emitirNfceAutomaticamente:false, margemPadrao:'' };
 function regimeCodes(regime){
   if(regime==='mei')return {crt:'4',tpRegimeIBSCBS:''};
   if(regime==='simples'||regime==='simples_hibrido')return {crt:'1',tpRegimeIBSCBS:regime.endsWith('hibrido')?'1':''};
@@ -27,6 +27,7 @@ const text = (value,label,max) => {
 };
 function configValues(input) {
   const out={...defaults};
+  out.emitirNfceAutomaticamente=input.emitirNfceAutomaticamente===true;
   out.regime=asText(input.regime);
   if(out.regime&&!regimes.has(out.regime))throw fail('Selecione o regime tributário.');
   for(const [key,max] of Object.entries(documentFields)){
@@ -135,4 +136,4 @@ function fiscalFromEntry(line,previous={}){
     (k!=='indEscala'||['S','N'].includes(v))&&(k!=='indTot'||['0','1'].includes(v))));
   return fiscalValues(validCommon,previous);
 }
-module.exports={configuration,saveConfiguration,fiscalValues,detailValues,entryValues,fiscalFromEntry};
+module.exports={regimeCodes, configuration,saveConfiguration,fiscalValues,detailValues,entryValues,fiscalFromEntry};

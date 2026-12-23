@@ -2430,7 +2430,7 @@ const cancelarItemPedido = async (req, res) => {
 
     const pagamentosConfirmados = (Array.isArray(pedido.pagamentos) ? pedido.pagamentos : [])
       .some((pagamento) => String(pagamento?.status || "").toLowerCase() === "confirmado");
-    const pedidoJaPago = Number(pedido.valorPago || 0) > 0 ||
+    const pedidoJaPago = Boolean(pedido.pagamento?.contaReceberId) || Number(pedido.valorPago || 0) > 0 ||
       String(pedido.statusPagamento || "").toLowerCase() === "pago" ||
       pagamentosConfirmados;
     if (pedidoJaPago) {

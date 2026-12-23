@@ -193,12 +193,14 @@ function boolFromDb(value, fallback = false) {
 const criarProduto = async (req, res) => {
   try {
     const payload = normalizeProdutoBody(req.body, { partial: false });
+    if (Object.hasOwn(payload, "fiscalVarejo")) payload.fiscalVarejo = require("../services/varejoCadastroFiscal").fiscalValues(payload.fiscalVarejo ?? {});
     const erroEstoquePizza = validarEstoquePizza(payload);
     if (erroEstoquePizza) return res.status(400).json({ erro: erroEstoquePizza });
     const novoProduto = await Produto.create(payload);
     invalidateCardapioCache();
     res.status(201).json(normalizeProdutoResponse(novoProduto));
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ erro: err.message });
     console.error("Erro ao criar produto:", err);
     res.status(500).json({ erro: "Erro ao criar produto." });
   }
@@ -211,6 +213,11 @@ const editarProduto = async (req, res) => {
   const { id } = req.params;
   try {
     const payload = normalizeProdutoBody(req.body, { partial: true });
+    if (Object.hasOwn(payload, "fiscalVarejo")) {
+      const current = await Produto.findById(id).lean();
+      if (!current) return res.status(404).json({ erro: "Produto não encontrado." });
+      payload.fiscalVarejo = require("../services/varejoCadastroFiscal").fiscalValues(payload.fiscalVarejo ?? {}, current.fiscalVarejo || {});
+    }
     const erroEstoquePizza = validarEstoquePizza(payload);
     if (erroEstoquePizza) return res.status(400).json({ erro: erroEstoquePizza });
 
@@ -223,6 +230,7 @@ const editarProduto = async (req, res) => {
     invalidateCardapioCache();
     res.json(normalizeProdutoResponse(atualizado));
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ erro: err.message });
     console.error("Erro ao editar produto:", err);
     res.status(500).json({ erro: "Erro ao editar produto." });
   }
@@ -268,6 +276,7 @@ const getProdutosPorRestaurante = async (req, res) => {
         ...row,
         _id: row.id,
         id: row.id,
+        fiscalVarejo: parseJsonSafe(row.fiscalVarejo, {}),
         extras: parseJsonSafe(row.extras, []),
         estoque: parseJsonSafe(row.estoque, {}),
         estoquePizza: parseJsonSafe(row.estoquePizza, {}),

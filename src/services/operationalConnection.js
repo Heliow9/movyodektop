@@ -1,6 +1,6 @@
 import axios from "axios";
 import { API_ORIGIN } from "../config";
-import { createOperationalRouting, matchedStoreSession, storeOrigin } from "./operationalRouting.mjs";
+import { createOperationalRouting, matchedStoreSession, storeOrigin, shouldReactivateStore } from "./operationalRouting.mjs";
 
 const sessionKey = "movyoStoreSession";
 const transport = axios.create({ timeout: 2800 });
@@ -158,10 +158,10 @@ export async function pairDesktopStoreSession({ restaurantId, token, email, senh
   if (!local || local === API_ORIGIN || navigator.onLine === false || usesRetailStore()) return;
   const reactivationKey = `movyoReactivation:${restaurantId}`;
   if (reactivate && role === "server") localStorage.setItem(reactivationKey,"1");
-  const requested = role === "server" && localStorage.getItem(reactivationKey)==="1";
+  let requested = role === "server" && localStorage.getItem(reactivationKey)==="1";
   let previous;
   try { previous = JSON.parse(localStorage.getItem(sessionKey)); } catch {}
-  if (!requested && previous?.restaurantId === restaurantId && previous.origin === local && previous.token) return;
+  if (role !== "server" && !requested && previous?.restaurantId === restaurantId && previous.origin === local && previous.token) return;
   if (pairing) return pairing;
   pairing = (async () => {
     const headers = { Authorization: bearer(token) };
@@ -170,10 +170,15 @@ export async function pairDesktopStoreSession({ restaurantId, token, email, senh
       const availability = await probe(API_ORIGIN, token, '/api/operacao/vinculo/disponibilidade?ingressProtocol=2');
       if (availability.status !== 200 || availability.data?.automatic !== true) return;
     }
+    if (shouldReactivateStore(role,restaurantId,state)) {
+      requested = true;
+    }
     if (state.status === 200 && state.data?.holder === 'cloud' && !requested) return;
+    if (!requested && state.status === 200 && state.data?.side === "cloud" && state.data.restaurantId === restaurantId && state.data?.holder === previous?.writer &&
+        previous?.restaurantId === restaurantId && previous.origin === local && previous.token) return;
     if (role === 'server' && [200, 404].includes(state.status)) {
       const enrollment = await transport.post(local + '/api/operacao/vinculo-local/vincular', { restaurantId, reactivate: requested && state.data?.holder === 'cloud' }, { headers, timeout: 300000 }).catch(error => {
-        if (state.status === 200 && error.response?.status === 404) return { data: {} };
+        if (!requested && state.status === 200 && error.response?.status === 404) return { data: {} };
         throw error;
       });
       if (enrollment.data.restart) await new Promise(resolve => setTimeout(resolve, 2500));

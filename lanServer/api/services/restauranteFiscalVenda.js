@@ -1,7 +1,7 @@
 const fail = (message) => Object.assign(new Error(message), { status: 400 });
 const cents = value => Math.round(Number(value) * 100);
 const methods = {
-  dinheiro: 'dinheiro', pix: 'pix', pix_online: 'pix',
+  dinheiro: 'dinheiro', pix: 'pix', pix_online: 'pix', mensalista:'credito_loja',
   'c.credito': 'credito', credito: 'credito', 'c.debito': 'debito', debito: 'debito',
 };
 
@@ -25,12 +25,20 @@ function restaurantFiscalOrder(order) {
     const share = Math.round(discount * running / gross);
     const liquid = subtotal - (share - allocated);
     allocated = share;
-    return { produtoId: String(item.produtoId), nome: item.nome, quantidade: quantity,
+    // The selected options are included in the registered price of the composite product.
+    const names = [
+      ...(item.saboresSelecionados || []),
+      item.bordaSelecionada, item.adicionalSelecionado,
+      ...(item.complementosSelecionados || []),
+      ...Object.values(item.tiposExtrasSelecionados || {}).flat(),
+    ].map(option => typeof option === 'string' ? option : option?.nome).filter(Boolean);
+    const name = [item.nome, ...names].join(' - ').slice(0,120);
+    return { produtoId: String(item.produtoId), nome: name, quantidade: quantity,
       unidadeVenda: 'un', preco: price, subtotal: subtotal / 100, totalLiquidoCentavos: liquid };
   });
   if (running !== gross) throw fail('Os valores dos itens não conferem com o total da venda.');
 
-  const confirmed = (order.pagamentos || []).filter(p => p.status === 'confirmado');
+  const confirmed = (order.pagamentos || []).filter(p => p.status === 'confirmado' || (p.status === 'a_receber' && p.metodo === 'mensalista' && order.pagamento?.contaReceberId && p.contaReceberId === order.pagamento.contaReceberId));
   const applied = new Map();
   for (const { metodo, valor } of confirmed) {
     const normalized = String(metodo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

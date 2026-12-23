@@ -262,7 +262,7 @@ export default function GlobalPedidosSync({ authenticated }) {
 
   const imprimirSeNecessario = useCallback(async (pedido, source = "socket") => {
     const id = pedido?.id || pedido?._id;
-    if (!id || !autoPrintRef.current || !isPrintablePedido(pedido)) return;
+    if (!id || (!autoPrintRef.current && !pedido.pagamento?.contaReceberId) || !isPrintablePedido(pedido)) return;
 
     try {
       const jobs = getAutomaticPrintJobs(pedido, {
@@ -270,6 +270,7 @@ export default function GlobalPedidosSync({ authenticated }) {
         nomeRestaurante: ctx.nomeRestaurante,
         logoUrl: ctx.logoUrl,
         cloudPrintSettings: ctx.cloudPrintSettings,
+        forcePrint: Boolean(pedido.pagamento?.contaReceberId),
       });
       for (const job of jobs) {
         await enqueuePrint(job.pedido, job.options, source);

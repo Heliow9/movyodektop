@@ -7,6 +7,16 @@ const { smartIssuer } = require('./restauranteSmartDfe');
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const find = store => Config.findOne({ restauranteId: store }).lean();
 
+const { supportedRegimes } = require("./restauranteNativeTaxes");
+function nativeRegimeWarning(regime, crt) {
+  const selected = regime || (String(crt) === '4' ? 'mei' : 'simples');
+  if (!supportedRegimes.has(selected)) {
+    return 'O XML fiscal deste regime ainda precisa de homologação dos grupos tributários.';
+  }
+  return null;
+}
+
+
 function storageKey() {
   const secret = process.env.MV_FISCAL_SMARTDFE_STORAGE_KEY || process.env.JWT_SECRET;
   if (!secret) throw fail(503, 'Configure a chave de armazenamento do SmartDFe no servidor.');
@@ -35,7 +45,7 @@ function decrypt(store, envelope) {
 
 function describe(row) {
   return {
-    ambiente:'homologacao', tokenCadastrado:Boolean(row?.credencial),
+    ambiente:row?.emitente?.ambiente || 'homologacao', emitirNfceAutomaticamente:row?.emitente?.emitirNfceAutomaticamente === true, tokenCadastrado:Boolean(row?.credencial),
     serie:row?.serie ?? '', emitente:row?.emitente ?? {},
   };
 }
@@ -68,9 +78,17 @@ async function save(store, input) {
   return inStoreTransaction(store, async () => {
     const old = await find(store);
     const series = input?.serie ?? (credencial ? null : old?.serie);
-    const { serie, ufCode, ...issuer } = smartIssuer({ crt:1, ...input?.emitente }, series);
-    const emitente = { ...issuer, crt:1 };
-    if (old?.credencial && !credencial && ((old.serie ?? null) !== serie || old.emitente.cnpj !== emitente.cnpj)) {
+    const regime = String(input?.emitente?.regime || old?.emitente?.regime || 'simples');
+    const { regimeCodes, fiscalValues } = require('./varejoCadastroFiscal');
+    fiscalValues({ regime });
+    const { crt, tpRegimeIBSCBS } = regimeCodes(regime);
+    const { serie, ufCode, ...issuer } = smartIssuer({ ...input?.emitente, crt:1 }, series, {native:input?.native === true});
+    const ambiente = input?.ambiente || old?.emitente?.ambiente || 'homologacao';
+    if (!['homologacao','producao'].includes(ambiente)) throw fail(400,'Ambiente fiscal inválido.');
+    const emitirNfceAutomaticamente = input?.emitirNfceAutomaticamente === undefined ? old?.emitente?.emitirNfceAutomaticamente === true : input.emitirNfceAutomaticamente === true;
+    if (emitirNfceAutomaticamente && nativeRegimeWarning(regime, crt)) throw fail(400, nativeRegimeWarning(regime, crt));
+    const emitente = { ...issuer, regime, crt, tpRegimeIBSCBS, ambiente, emitirNfceAutomaticamente };
+    if (!input?.native && old?.credencial && !credencial && ((old.serie ?? null) !== serie || old.emitente.cnpj !== emitente.cnpj)) {
       throw fail(400, 'Informe o token vinculado à nova empresa ou série de homologação.');
     }
     const fields = { serie, emitente, credencial: credencial || old?.credencial || null };
@@ -87,4 +105,4 @@ async function load(store) {
   return { issuer, token:row.credencial ? decrypt(store, row.credencial) : null };
 }
 
-module.exports = { status, save, load };
+module.exports = { status, save, load, nativeRegimeWarning };
